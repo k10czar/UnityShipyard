@@ -4,7 +4,7 @@ An editor window that builds, checks and ships a Unity game to Steam. It builds 
 
 Open it from **K10 → 🚀 Shipyard → 🚀 Open**.
 
-![The Shipyard window, showing a made-up game: checks, Steam settings, an upload in progress, the builds on this machine and the upload history](Documentation~/shipyard-window.png)
+<a href="Documentation~/shipyard-window.png"><img src="Documentation~/shipyard-window.png" align="right" width="340" alt="The Shipyard window, showing a made-up game: checks, Steam settings, an upload in progress, the builds on this machine and the upload history"></a>
 
 ## What it does
 
@@ -18,6 +18,8 @@ Open it from **K10 → 🚀 Shipyard → 🚀 Open**.
 - **ShipLog.** Every build, upload, move and deletion is written as a record in `ShipLog/`. Commit it, and every clone knows which builds exist and what went to Steam. Records can be committed and pushed automatically.
 - **Builds on this machine.** Lists builds with their metrics: total time, player build, Addressables, shader compile time, size. From there you can upload a build, move it to a backup folder or delete it. A move to another drive is journaled and checked with SHA-256. If it is interrupted, it resumes where it stopped and never loses a file.
 - **Shader report.** `shaders.txt` beside each build shows where the shader compile time went (CPU time and variants per shader), read from the editor log.
+
+<br clear="right">
 
 ## Requirements
 

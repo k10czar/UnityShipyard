@@ -1,0 +1,28 @@
+{
+    "name": "K10.Shipyard.Addressables.Editor",
+    "rootNamespace": "K10.Shipyard",
+    "references": [
+        "K10.Shipyard.Editor",
+        "Unity.Addressables",
+        "Unity.Addressables.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "K10_SHIPYARD_ADDRESSABLES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.addressables",
+            "expression": "1.0.0",
+            "define": "K10_SHIPYARD_ADDRESSABLES"
+        }
+    ],
+    "noEngineReferences": false
+}

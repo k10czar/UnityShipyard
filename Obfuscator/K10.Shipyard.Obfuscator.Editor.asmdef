@@ -1,0 +1,18 @@
+{
+    "name": "K10.Shipyard.Obfuscator.Editor",
+    "rootNamespace": "K10.Shipyard",
+    "references": [
+        "K10.Shipyard.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

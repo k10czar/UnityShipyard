@@ -2,7 +2,9 @@
 
 An editor window that builds, checks and ships a Unity game to Steam. It builds the active build profile, keeps what should not ship out of the uploaded folder, uploads with steamcmd and records every build.
 
-Open it from **K10 → 🚀 Shipyard**.
+Open it from **K10 → 🚀 Shipyard → 🚀 Open**.
+
+![The Shipyard window, showing a made-up game: checks, Steam settings, an upload in progress, the builds on this machine and the upload history](Documentation~/shipyard-window.png)
 
 ## What it does
 
@@ -34,7 +36,7 @@ Add it to your project's `Assets/`, for example as a git submodule:
 git submodule add https://github.com/k10czar/UnityShipyard.git Assets/Plugins/K10/Shipyard
 ```
 
-Then open **K10 → 🚀 Shipyard** and fill in the Steam card.
+Then open **K10 → 🚀 Shipyard → 🚀 Open** and fill in the Steam card.
 
 ## Settings
 
@@ -56,6 +58,10 @@ Each optional part lives in its own assembly and switches on by itself when its 
   - a copy of the map and log beside each build, never in what ships.
 
 You can write your own: implement `IShipyardExtension` in an editor assembly that references `K10.Shipyard.Editor`. It is found through `TypeCache`, and it can add build options, checks, steps before and after the player build, checks of the ship folder, badges and upload warnings.
+
+## Screenshot
+
+The picture above shows a made-up game, "Unity Game", with fake builds, uploads and settings. Nothing in it comes from a real project, clone or computer. After changing the window, take it again with **K10 → 🚀 Shipyard → 📸 README screenshot**. It opens a floating window on that mock, fits it to its content and overwrites `Documentation~/shipyard-window.png`. Unity ignores folders ending in `~`, so the picture is not imported into projects. The mock lives in `Core/ShipyardMock.cs`.
 
 ## License
 

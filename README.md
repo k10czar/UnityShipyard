@@ -1,0 +1,62 @@
+# 🚀 Unity Shipyard
+
+An editor window that builds, checks and ships a Unity game to Steam. It builds the active build profile, keeps what should not ship out of the uploaded folder, uploads with steamcmd and records every build.
+
+Open it from **K10 → 🚀 Shipyard**.
+
+## What it does
+
+- **Checklist.** Every condition a build needs (and the extra ones an upload needs) is shown as passed or failed, each with what to do to fix it.
+- **Build.** Builds the active build profile into its own folder, `<output>/<code>_<profile>_<tags>/build/`. Then it copies only what ships into `ship/`. Debug symbols (`.pdb`), Unity's "DontShip"/"DoNotShip" folders and `steam_appid.txt` stay behind, so crash reports can still be read.
+- **Build code.** Each build gets a code such as `26120118KD-a1b-DT15`. It holds the hour (`YYMMDDHH`), two letters of the computer's name, the commit, and `DT<n>` when `n` tracked files were changed but not committed. Codes sort by time. The code and the version go into `StreamingAssets/build_info.txt`, which the game can read at run time. Unity's own Build button stamps builds too.
+- **Version.** Bump major, minor or patch from the window (Player Settings → Version).
+- **Git tag.** Optionally tags each build's commit as `build/<version>-<code>`.
+- **Upload.** Uploads a build to your Steam depot with steamcmd, through a generated app build script. It can set the build live on a branch other than `default`, and the window shows the progress.
+- **No password in Unity.** You log in to steamcmd once in a terminal, where the password and Steam Guard code are typed. steamcmd then reuses that cached login.
+- **ShipLog.** Every build, upload, move and deletion is written as a record in `ShipLog/`. Commit it, and every clone knows which builds exist and what went to Steam. Records can be committed and pushed automatically.
+- **Builds on this machine.** Lists builds with their metrics: total time, player build, Addressables, shader compile time, size. From there you can upload a build, move it to a backup folder or delete it. A move to another drive is journaled and checked with SHA-256. If it is interrupted, it resumes where it stopped and never loses a file.
+- **Shader report.** `shaders.txt` beside each build shows where the shader compile time went (CPU time and variants per shader), read from the editor log.
+
+## Requirements
+
+- Unity 6 or newer (it uses Build Profiles).
+- Windows (steamcmd.exe, Windows depot).
+- [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD) and a Steamworks app with a depot.
+- git on the PATH, for build codes, tags and the ShipLog (optional: without git, codes have no commit part).
+
+The core has no dependency besides Unity's editor.
+
+## Install
+
+Add it to your project's `Assets/`, for example as a git submodule:
+
+```
+git submodule add https://github.com/k10czar/UnityShipyard.git Assets/Plugins/K10/Shipyard
+```
+
+Then open **K10 → 🚀 Shipyard** and fill in the Steam card.
+
+## Settings
+
+| Where | What | Shared by |
+|---|---|---|
+| `ProjectSettings/Shipyard.asset` | AppID, depot, branch, executable name, the scripting define a profile needs to upload | Everyone on the project (commit it) |
+| `UserSettings/Shipyard.asset` | Output folder, last build, git tag and ShipLog options | This clone only |
+| `%APPDATA%/K10/Shipyard.json` | steamcmd path, Steam account, base backup folder | Every project and Unity editor on this computer |
+
+## Extensions
+
+Each optional part lives in its own assembly and switches on by itself when its tool is in the project:
+
+- **Addressables** (`K10.Shipyard.Addressables.Editor`): compiled only when `com.unity.addressables` is installed. Checks that the ship folder holds the Addressables settings, catalog and bundles (`StreamingAssets/aa`), and adds the Addressables content build time to the build's metrics.
+- **Obfuscator** (`K10.Shipyard.Obfuscator.Editor`): active only when Obfuscator Pro (GuardingPearSoftware) is in `Assets/GUPS/`. It references none of its assemblies: it works through the obfuscator's settings file and reflection. It adds:
+  - an obfuscated or plain mode per build;
+  - a stable name map kept from build to build, so patches stay small and one map reads every crash report;
+  - a check that `[SerializeReference]` fields and their classes carry `[DoNotRename]`;
+  - a copy of the map and log beside each build, never in what ships.
+
+You can write your own: implement `IShipyardExtension` in an editor assembly that references `K10.Shipyard.Editor`. It is found through `TypeCache`, and it can add build options, checks, steps before and after the player build, checks of the ship folder, badges and upload warnings.
+
+## License
+
+[MIT](LICENSE)

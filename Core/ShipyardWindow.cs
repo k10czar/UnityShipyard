@@ -12,6 +12,8 @@ namespace K10.Shipyard
 /// apart and uploads it with steamcmd to a Steam branch. Shows every condition as a checklist, the version and the
 /// next build code, every build on this machine (move to backup, delete), the uploads and the upload's progress.
 /// Extensions (IShipyardExtension) add their options, checks and badges. See Shipyard and BuildStamp.
+/// A window given a ShipyardMock shows the mock's made-up game instead, acts on nothing and saves nothing (the
+/// README screenshot, ShipyardScreenshot).
 /// </summary>
 public sealed class ShipyardWindow : EditorWindow
 {
@@ -27,7 +29,28 @@ public sealed class ShipyardWindow : EditorWindow
     // made again after every script reload (a style kept from before would ignore a change to it)
     [System.NonSerialized] GUIStyle title, card, rich, hint, pill, big, sectionTitle, versionStyle, rightLabel, detail;
 
-    [MenuItem( "K10/🚀 Shipyard", priority = 1 )]
+    /// <summary>A made-up game shown instead of this project (null: this project).</summary>
+    [System.NonSerialized] public ShipyardMock mock;
+    /// <summary>How tall the content was at the last repaint (to fit a screenshot to it).</summary>
+    [System.NonSerialized] public float contentHeight;
+    bool Live => mock == null;
+
+    // this project's data, or the mock's
+    string ProductName => Live ? Application.productName : mock.product;
+    string Version => Live ? PlayerSettings.bundleVersion : mock.version;
+    string MachineName => Live ? System.Environment.MachineName : mock.machine;
+    string NextCode => Live ? BuildStamp.Preview() : mock.code;
+    string SettingsFile => Live ? ShipyardGlobal.FilePath : mock.settingsFile;
+    string BackupRoot => Live ? ShipyardGlobal.BackupRoot : mock.backupRoot;
+    string LastShipFolder => Live ? ShipyardMachine.instance.lastShipFolder : mock.lastShipFolder;
+    bool Uploading => Live ? Shipyard.Uploading : mock.uploading;
+    float Progress => Live ? Shipyard.Progress : mock.progress;
+    string Status => Live ? Shipyard.Status : mock.status;
+    bool? LastUploadSucceeded => Live ? Shipyard.LastUploadSucceeded : null;
+    string[] Tail => Live ? Shipyard.Tail : mock.tail;
+    List<Shipyard.ShipRecord> Uploads() => Live ? Shipyard.Uploads() : mock.uploads;
+
+    [MenuItem( "K10/🚀 Shipyard/🚀 Open", priority = 1 )]
     static void Open()
     {
         var window = GetWindow<ShipyardWindow>();
@@ -36,7 +59,7 @@ public sealed class ShipyardWindow : EditorWindow
     }
 
     void OnFocus() { checkedAt = -10; Shipyard.ForgetRecords(); builds = null; }
-    void OnInspectorUpdate() { if( Shipyard.Uploading || EditorApplication.timeSinceStartup - checkedAt > 2 ) Repaint(); }
+    void OnInspectorUpdate() { if( Uploading || EditorApplication.timeSinceStartup - checkedAt > 2 ) Repaint(); }
 
     void Styles()
     {
@@ -55,27 +78,36 @@ public sealed class ShipyardWindow : EditorWindow
 
     void OnGUI()
     {
+        // the mock is shown as an English page would show it (1.5 GB, not 1,5 GB)
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        if( !Live ) System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        try { Draw(); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+    }
+
+    void Draw()
+    {
         Styles();
-        var project = ShipyardProject.instance;
-        var machine = ShipyardMachine.instance;
+        var fields = Live ? ShipyardFields.Read() : mock.fields;
         if( Event.current.type == EventType.Layout && EditorApplication.timeSinceStartup - checkedAt > 2 )
         {
-            checks = Shipyard.Checks();
+            checks = Live ? Shipyard.Checks() : mock.checks;
             checkedAt = EditorApplication.timeSinceStartup;
         }
 
         scroll = EditorGUILayout.BeginScrollView( scroll );
         Header();
         EditorGUI.BeginChangeCheck();
-        BuildCard( machine );
+        BuildCard( fields );
         ChecksCard();
-        SteamCard( project, machine );
-        if( EditorGUI.EndChangeCheck() ) { project.Save(); machine.Save(); checkedAt = -10; }
+        SteamCard( fields );
+        if( EditorGUI.EndChangeCheck() && Live ) { fields.Write(); checkedAt = -10; }
         Actions();
         TransfersCard();
         UploadCard();
-        BuildsCard();
+        BuildsCard( fields );
         UploadsCard();
+        if( Event.current.type == EventType.Repaint ) contentHeight = GUILayoutUtility.GetLastRect().yMax;
         EditorGUILayout.EndScrollView();
     }
 
@@ -89,7 +121,7 @@ public sealed class ShipyardWindow : EditorWindow
         rightLabel ??= new GUIStyle( rich ) { alignment = TextAnchor.MiddleRight, wordWrap = false };
         detail ??= new GUIStyle( hint ) { wordWrap = false };
 
-        var code = BuildStamp.Preview();
+        var code = NextCode;
         var parts = code.Split( '-' );
         var stamp = parts[0];
         var when = stamp.Length >= 8 ? $"{stamp.Substring( 4, 2 )}/{stamp.Substring( 2, 2 )}/{stamp.Substring( 0, 2 )} {stamp.Substring( 6, 2 )}h" : stamp;
@@ -105,7 +137,7 @@ public sealed class ShipyardWindow : EditorWindow
             {
                 GUILayout.Space( 4 );
                 GUILayout.Label( $"🕒 {when}", detail );
-                GUILayout.Label( $"💻 {who}  {Paint( System.Environment.MachineName, Gray )}", detail );
+                GUILayout.Label( $"💻 {who}  {Paint( MachineName, Gray )}", detail );
                 GUILayout.Label( $"🔀 commit {commit}", detail );
                 GUILayout.Label( dirty != null ? $"✏️ {Paint( $"{dirty.Substring( 2 )} uncommitted files", Amber )}" : Paint( "✅ clean", Green ), detail );
                 GUILayout.Label( "The version is yours to raise (commit it);\nthe code is stamped on every build.", detail );
@@ -113,15 +145,15 @@ public sealed class ShipyardWindow : EditorWindow
             GUILayout.FlexibleSpace();
             using( new EditorGUILayout.VerticalScope() )
             {
-                GUILayout.Label( Paint( Application.productName, Gray ), rightLabel );
-                GUILayout.Label( $"🏷️ {Paint( PlayerSettings.bundleVersion, Amber )}", versionStyle );
+                GUILayout.Label( Paint( ProductName, Gray ), rightLabel );
+                GUILayout.Label( $"🏷️ {Paint( Version, Amber )}", versionStyle );
                 using( new EditorGUILayout.HorizontalScope() )
                 {
                     GUILayout.FlexibleSpace();
                     // in the order of the version's numbers: major.minor.patch
-                    if( GUILayout.Button( new GUIContent( "＋ major", "0.2.0 → 1.0.0" ), EditorStyles.miniButtonLeft, GUILayout.Width( 64 ) ) ) BuildStamp.Bump( 0 );
-                    if( GUILayout.Button( new GUIContent( "＋ minor", "0.1.1 → 0.2.0" ), EditorStyles.miniButtonMid, GUILayout.Width( 64 ) ) ) BuildStamp.Bump( 1 );
-                    if( GUILayout.Button( new GUIContent( "＋ patch", "0.1.0 → 0.1.1" ), EditorStyles.miniButtonRight, GUILayout.Width( 64 ) ) ) BuildStamp.Bump( 2 );
+                    if( GUILayout.Button( new GUIContent( "＋ major", "0.2.0 → 1.0.0" ), EditorStyles.miniButtonLeft, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 0 );
+                    if( GUILayout.Button( new GUIContent( "＋ minor", "0.1.1 → 0.2.0" ), EditorStyles.miniButtonMid, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 1 );
+                    if( GUILayout.Button( new GUIContent( "＋ patch", "0.1.0 → 0.1.1" ), EditorStyles.miniButtonRight, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 2 );
                 }
                 GUILayout.Label( new GUIContent( Paint( code, Green ), "The code the next build gets: hour and computer, commit, uncommitted files" ), rightLabel );
             }
@@ -129,31 +161,32 @@ public sealed class ShipyardWindow : EditorWindow
         }
     }
 
-    void BuildCard( ShipyardMachine machine )
+    void BuildCard( ShipyardFields fields )
     {
         using( new EditorGUILayout.VerticalScope( card ) )
         {
             GUILayout.Label( "🏗️ Build", sectionTitle );
-            var profile = BuildProfile.GetActiveBuildProfile();
-            var define = ShipyardProject.instance.uploadDefine?.Trim();
-            var steam = profile != null && !string.IsNullOrEmpty( define ) && profile.scriptingDefines.Contains( define );
+            var profile = Live ? BuildProfile.GetActiveBuildProfile() : null;
+            var profileName = Live ? profile?.name : mock.profile;
+            var define = fields.uploadDefine?.Trim();
+            var steam = Live ? profile != null && !string.IsNullOrEmpty( define ) && profile.scriptingDefines.Contains( define ) : mock.steamProfile;
             using( new EditorGUILayout.HorizontalScope() )
             {
                 EditorGUILayout.PrefixLabel( "Profile" );
-                var color = profile == null ? Red : steam ? Green : Gray;
-                GUILayout.Label( Paint( profile != null ? $"{( steam ? "🎮" : "🪟" )} {profile.name}" : "❌ none", color ), rich );
-                if( GUILayout.Button( "Build Profiles…", EditorStyles.miniButton, GUILayout.Width( 100 ) ) ) EditorApplication.ExecuteMenuItem( "File/Build Profiles" );
+                var color = profileName == null ? Red : steam ? Green : Gray;
+                GUILayout.Label( Paint( profileName != null ? $"{( steam ? "🎮" : "🪟" )} {profileName}" : "❌ none", color ), rich );
+                if( GUILayout.Button( "Build Profiles…", EditorStyles.miniButton, GUILayout.Width( 100 ) ) && Live ) EditorApplication.ExecuteMenuItem( "File/Build Profiles" );
             }
 
             foreach( var extension in ShipyardExtensions.Active ) extension.DrawBuildOptions();
 
             using( new EditorGUILayout.HorizontalScope() )
             {
-                machine.outputRoot = EditorGUILayout.TextField( new GUIContent( "📁 Output", "One folder per build, kept (relative to the project, or absolute)" ), machine.outputRoot );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) )
+                fields.outputRoot = EditorGUILayout.TextField( new GUIContent( "📁 Output", "One folder per build, kept (relative to the project, or absolute)" ), fields.outputRoot );
+                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
                 {
-                    var chosen = EditorUtility.OpenFolderPanel( "Builds go to", machine.outputRoot, "" );
-                    if( !string.IsNullOrEmpty( chosen ) ) machine.outputRoot = chosen;
+                    var chosen = EditorUtility.OpenFolderPanel( "Builds go to", fields.outputRoot, "" );
+                    if( !string.IsNullOrEmpty( chosen ) ) { fields.outputRoot = chosen; GUI.changed = true; }
                 }
             }
         }
@@ -239,41 +272,41 @@ public sealed class ShipyardWindow : EditorWindow
         else Debug.LogWarning( $"🔍 No script found for {className.Paint( ShipText.NAME )}" );
     }
 
-    void SteamCard( ShipyardProject project, ShipyardMachine machine )
+    void SteamCard( ShipyardFields fields )
     {
         using( new EditorGUILayout.VerticalScope( card ) )
         {
             GUILayout.Label( "☁️ Steam", sectionTitle );
             GUILayout.Label( "Shared settings are committed (ProjectSettings), this machine's are not (UserSettings).", hint );
-            var app = EditorGUILayout.LongField( new GUIContent( "🎮 AppID", "Steamworks → App Admin (committed)" ), project.appId );
-            project.appId = (uint)Mathf.Clamp( app, 0, uint.MaxValue );
-            project.exeName = EditorGUILayout.TextField( new GUIContent( "🪟 Executable name", $"Without .exe; empty: the product name without spaces ({ShipyardProject.instance.Exe}) (committed)" ), project.exeName );
-            project.uploadDefine = EditorGUILayout.TextField( new GUIContent( "🎮 Upload profile define", "A scripting define the active build profile must have to upload, e.g. the Steam profile's. Empty: none (committed)" ), project.uploadDefine );
-            var depot = EditorGUILayout.LongField( new GUIContent( "📦 Windows depot", "Steamworks → SteamPipe → Depots (committed)" ), project.depotId );
-            project.depotId = (uint)Mathf.Clamp( depot, 0, uint.MaxValue );
-            project.branch = EditorGUILayout.TextField( new GUIContent( "🌿 Set live on branch", "Made in Steamworks first. Empty: uploaded, not set live. Never 'default' (committed)" ), project.branch );
-            if( string.IsNullOrWhiteSpace( project.branch ) ) GUILayout.Label( "Uploaded builds will not be set live: pick it in Steamworks → Builds.", hint );
+            var app = EditorGUILayout.LongField( new GUIContent( "🎮 AppID", "Steamworks → App Admin (committed)" ), fields.appId );
+            fields.appId = (uint)Mathf.Clamp( app, 0, uint.MaxValue );
+            fields.exeName = EditorGUILayout.TextField( new GUIContent( "🪟 Executable name", $"Without .exe; empty: the product name without spaces ({( Live ? ShipyardProject.instance.Exe : fields.exeName + ".exe" )}) (committed)" ), fields.exeName );
+            fields.uploadDefine = EditorGUILayout.TextField( new GUIContent( "🎮 Upload profile define", "A scripting define the active build profile must have to upload, e.g. the Steam profile's. Empty: none (committed)" ), fields.uploadDefine );
+            var depot = EditorGUILayout.LongField( new GUIContent( "📦 Windows depot", "Steamworks → SteamPipe → Depots (committed)" ), fields.depotId );
+            fields.depotId = (uint)Mathf.Clamp( depot, 0, uint.MaxValue );
+            fields.branch = EditorGUILayout.TextField( new GUIContent( "🌿 Set live on branch", "Made in Steamworks first. Empty: uploaded, not set live. Never 'default' (committed)" ), fields.branch );
+            if( string.IsNullOrWhiteSpace( fields.branch ) ) GUILayout.Label( "Uploaded builds will not be set live: pick it in Steamworks → Builds.", hint );
 
             EditorGUILayout.Space( 4 );
-            GUILayout.Label( $"💻 This computer, every project ({ShipyardGlobal.FilePath})", EditorStyles.miniBoldLabel );
-            ShipyardGlobal.Account = EditorGUILayout.TextField( new GUIContent( "👤 Steam account", "The account that uploads, for every project on this computer (%APPDATA%/K10/Ship.json). No password here: steamcmd keeps the login made in its terminal" ), ShipyardGlobal.Account );
+            GUILayout.Label( $"💻 This computer, every project ({SettingsFile})", EditorStyles.miniBoldLabel );
+            fields.account = EditorGUILayout.TextField( new GUIContent( "👤 Steam account", "The account that uploads, for every project on this computer (%APPDATA%/K10/Ship.json). No password here: steamcmd keeps the login made in its terminal" ), fields.account );
             using( new EditorGUILayout.HorizontalScope() )
             {
-                ShipyardGlobal.SteamCmd = EditorGUILayout.TextField( new GUIContent( "🛠️ steamcmd.exe", "Steamworks SDK: tools/ContentBuilder/builder/steamcmd.exe, for every project on this computer" ), ShipyardGlobal.SteamCmd );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) )
+                fields.steamCmd = EditorGUILayout.TextField( new GUIContent( "🛠️ steamcmd.exe", "Steamworks SDK: tools/ContentBuilder/builder/steamcmd.exe, for every project on this computer" ), fields.steamCmd );
+                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
                 {
-                    var chosen = EditorUtility.OpenFilePanel( "steamcmd.exe", Path.GetDirectoryName( ShipyardGlobal.SteamCmd ?? "" ), "exe" );
-                    if( !string.IsNullOrEmpty( chosen ) ) ShipyardGlobal.SteamCmd = chosen;
+                    var chosen = EditorUtility.OpenFilePanel( "steamcmd.exe", Path.GetDirectoryName( fields.steamCmd ?? "" ), "exe" );
+                    if( !string.IsNullOrEmpty( chosen ) ) { fields.steamCmd = chosen; GUI.changed = true; }
                 }
             }
             using( new EditorGUILayout.HorizontalScope() )
             {
-                if( GUILayout.Button( new GUIContent( "🔑 Log in to steamcmd (once)", "Opens a terminal: type the password and the Steam Guard code there. steamcmd keeps the login for the uploads" ), GUILayout.Height( 22 ) ) )
+                if( GUILayout.Button( new GUIContent( "🔑 Log in to steamcmd (once)", "Opens a terminal: type the password and the Steam Guard code there. steamcmd keeps the login for the uploads" ), GUILayout.Height( 22 ) ) && Live )
                     Shipyard.LoginInTerminal();
                 GUILayout.Label( "Password and Steam Guard are typed in the terminal, never here.", hint );
             }
-            machine.tagBuilds = EditorGUILayout.ToggleLeft( new GUIContent( "🏷️ Tag each build's commit in git (build/<version>-<code>)", "An annotated tag on the commit the build came from, pushed with the ShipLog records" ), machine.tagBuilds );
-            machine.commitShipLog = EditorGUILayout.ToggleLeft( new GUIContent( "📜 Commit and push ShipLog records", "One small JSON per build, upload, move or delete, committed alone: every clone (even another one on this machine) knows what was built, where it lies and what went up" ), machine.commitShipLog );
+            fields.tagBuilds = EditorGUILayout.ToggleLeft( new GUIContent( "🏷️ Tag each build's commit in git (build/<version>-<code>)", "An annotated tag on the commit the build came from, pushed with the ShipLog records" ), fields.tagBuilds );
+            fields.commitShipLog = EditorGUILayout.ToggleLeft( new GUIContent( "📜 Commit and push ShipLog records", "One small JSON per build, upload, move or delete, committed alone: every clone (even another one on this machine) knows what was built, where it lies and what went up" ), fields.commitShipLog );
         }
     }
 
@@ -281,7 +314,7 @@ public sealed class ShipyardWindow : EditorWindow
     {
         var canBuild = checks.All( c => c.ok || c.forUpload );
         var canUpload = checks.All( c => c.ok );
-        using( new EditorGUI.DisabledScope( Shipyard.Uploading ) )
+        using( new EditorGUI.DisabledScope( Uploading ) )
         using( new EditorGUILayout.HorizontalScope() )
         {
             GUILayout.Space( 6 );
@@ -289,12 +322,12 @@ public sealed class ShipyardWindow : EditorWindow
             using( new EditorGUI.DisabledScope( !canBuild ) )
             {
                 GUI.backgroundColor = Blue;
-                if( GUILayout.Button( new GUIContent( "🏗️ Build", "Build, check and stage. Nothing is uploaded" ), big ) ) Run( upload: false );
+                if( GUILayout.Button( new GUIContent( "🏗️ Build", "Build, check and stage. Nothing is uploaded" ), big ) && Live ) Run( upload: false );
             }
             using( new EditorGUI.DisabledScope( !canUpload ) )
             {
                 GUI.backgroundColor = Green;
-                if( GUILayout.Button( new GUIContent( "🚀 Build & Upload", canUpload ? "Build, check, stage and upload to Steam" : "Fix the checks above first" ), big ) ) Run( upload: true );
+                if( GUILayout.Button( new GUIContent( "🚀 Build & Upload", canUpload ? "Build, check, stage and upload to Steam" : "Fix the checks above first" ), big ) && Live ) Run( upload: true );
             }
             GUI.backgroundColor = previous;
             GUILayout.Space( 6 );
@@ -303,19 +336,19 @@ public sealed class ShipyardWindow : EditorWindow
 
     void UploadCard()
     {
-        if( !Shipyard.Uploading && string.IsNullOrEmpty( Shipyard.Status ) ) return;
+        if( !Uploading && string.IsNullOrEmpty( Status ) ) return;
         using( new EditorGUILayout.VerticalScope( card ) )
         {
-            var state = Shipyard.Uploading ? Paint( "uploading…", Blue ) : Shipyard.LastUploadSucceeded == true ? Paint( "done", Green ) : Paint( "stopped", Red );
+            var state = Uploading ? Paint( "uploading…", Blue ) : LastUploadSucceeded == true ? Paint( "done", Green ) : Paint( "stopped", Red );
             GUILayout.Label( $"☁️ Upload  {state}", sectionTitle );
-            if( Shipyard.Uploading )
+            if( Uploading )
             {
                 var rect = GUILayoutUtility.GetRect( 18, 18, GUILayout.ExpandWidth( true ) );
-                EditorGUI.ProgressBar( rect, Shipyard.Progress, $"{Shipyard.Progress:P0}" );
+                EditorGUI.ProgressBar( rect, Progress, $"{Progress:P0}" );
             }
-            GUILayout.Label( Shipyard.Status, rich );
-            foreach( var line in Shipyard.Tail ) GUILayout.Label( line, hint );
-            if( Shipyard.Uploading && GUILayout.Button( "✖ Cancel upload", GUILayout.Width( 130 ) ) ) Shipyard.CancelUpload();
+            GUILayout.Label( Status, rich );
+            foreach( var line in Tail ) GUILayout.Label( line, hint );
+            if( Uploading && GUILayout.Button( "✖ Cancel upload", GUILayout.Width( 130 ) ) && Live ) Shipyard.CancelUpload();
         }
     }
 
@@ -324,18 +357,23 @@ public sealed class ShipyardWindow : EditorWindow
 
     void ScanBuilds()
     {
-        builds = Shipyard.BuildsHere();
         sizes.Clear();
+        if( !Live )
+        {
+            builds = mock.builds;
+            foreach( var pair in mock.sizes ) sizes[pair.Key] = pair.Value;
+            return;
+        }
+        builds = Shipyard.BuildsHere();
         foreach( var build in builds ) sizes[build.folder] = Shipyard.FolderBytes( build.folder );
     }
 
     static string MB( long bytes ) => bytes >= 1L << 30 ? $"{bytes / (float)( 1L << 30 ):N1} GB" : $"{bytes / 1048576f:N0} MB";
 
     // every build on this machine: where it is, its size, whether it went up; open, upload, move to backup, delete
-    void BuildsCard()
+    void BuildsCard( ShipyardFields fields )
     {
         if( builds == null ) ScanBuilds();
-        var machine = ShipyardMachine.instance;
         using( new EditorGUILayout.VerticalScope( card ) )
         {
             using( new EditorGUILayout.HorizontalScope() )
@@ -347,21 +385,21 @@ public sealed class ShipyardWindow : EditorWindow
             using( new EditorGUILayout.HorizontalScope() )
             {
                 EditorGUI.BeginChangeCheck();
-                ShipyardGlobal.BackupBase = EditorGUILayout.TextField( new GUIContent( "🗄️ Backup base folder", $"Old builds of every game go here, each in its own subfolder (this one: {ShipyardGlobal.BackupRoot}). For every project on this computer; empty: Builds/Backup in the project" ), ShipyardGlobal.BackupBase );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) )
+                fields.backupBase = EditorGUILayout.TextField( new GUIContent( "🗄️ Backup base folder", $"Old builds of every game go here, each in its own subfolder (this one: {BackupRoot}). For every project on this computer; empty: Builds/Backup in the project" ), fields.backupBase );
+                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
                 {
-                    var chosen = EditorUtility.OpenFolderPanel( "Backup builds of every game to", ShipyardGlobal.BackupBase, "" );
-                    if( !string.IsNullOrEmpty( chosen ) ) ShipyardGlobal.BackupBase = chosen;
+                    var chosen = EditorUtility.OpenFolderPanel( "Backup builds of every game to", fields.backupBase, "" );
+                    if( !string.IsNullOrEmpty( chosen ) ) { fields.backupBase = chosen; GUI.changed = true; }
                 }
-                if( EditorGUI.EndChangeCheck() ) { machine.Save(); ScanBuilds(); }
+                if( EditorGUI.EndChangeCheck() && Live ) { fields.Write(); ScanBuilds(); }
             }
             if( builds.Count == 0 ) { GUILayout.Label( "No build yet on this machine.", hint ); return; }
 
-            var uploads = Shipyard.Uploads();
-            var backup = Path.GetFullPath( ShipyardGlobal.BackupRoot );
+            var uploads = Uploads();
+            var backup = Path.GetFullPath( BackupRoot );
             foreach( var build in builds.ToList() )
             {
-                var last = string.Equals( build.folder, machine.lastShipFolder, System.StringComparison.OrdinalIgnoreCase );
+                var last = string.Equals( build.folder, LastShipFolder, System.StringComparison.OrdinalIgnoreCase );
                 var onBackup = backup != null && build.folder.StartsWith( backup, System.StringComparison.OrdinalIgnoreCase );
                 var upload = uploads.FirstOrDefault( r => r.code == build.Code && r.version == build.Version );
                 using( new EditorGUILayout.VerticalScope( EditorStyles.helpBox ) )
@@ -383,16 +421,16 @@ public sealed class ShipyardWindow : EditorWindow
                     }
                     using( new EditorGUILayout.HorizontalScope() )
                     {
-                        if( GUILayout.Button( new GUIContent( "📂", build.folder ), EditorStyles.miniButtonLeft, GUILayout.Width( 30 ) ) ) EditorUtility.RevealInFinder( build.ship );
-                        using( new EditorGUI.DisabledScope( Shipyard.Uploading ) )
-                            if( GUILayout.Button( new GUIContent( "☁️ Upload", $"Upload {build.Name} to Steam" ), EditorStyles.miniButtonMid ) && Confirm( build ) ) Shipyard.Upload( build );
+                        if( GUILayout.Button( new GUIContent( "📂", build.folder ), EditorStyles.miniButtonLeft, GUILayout.Width( 30 ) ) && Live ) EditorUtility.RevealInFinder( build.ship );
+                        using( new EditorGUI.DisabledScope( Uploading ) )
+                            if( GUILayout.Button( new GUIContent( "☁️ Upload", $"Upload {build.Name} to Steam" ), EditorStyles.miniButtonMid ) && Live && Confirm( build ) ) Shipyard.Upload( build );
                         using( new EditorGUI.DisabledScope( backup == null || onBackup ) )
-                            if( GUILayout.Button( new GUIContent( "🗄️ To backup", backup == null ? "Set a backup folder first" : $"Move to {backup}" ), EditorStyles.miniButtonMid )
+                            if( GUILayout.Button( new GUIContent( "🗄️ To backup", backup == null ? "Set a backup folder first" : $"Move to {backup}" ), EditorStyles.miniButtonMid ) && Live
                                 && EditorUtility.DisplayDialog( "Move build", $"Move {build.Name} ({MB( bytes )}) to {backup}?", "Move", "Cancel" ) )
                             { Shipyard.Move( build, backup ); ScanBuilds(); GUIUtility.ExitGUI(); }
                         var previous = GUI.backgroundColor;
                         GUI.backgroundColor = Red;
-                        if( GUILayout.Button( new GUIContent( "🗑️", "Delete this build for good" ), EditorStyles.miniButtonRight, GUILayout.Width( 30 ) )
+                        if( GUILayout.Button( new GUIContent( "🗑️", "Delete this build for good" ), EditorStyles.miniButtonRight, GUILayout.Width( 30 ) ) && Live
                             && EditorUtility.DisplayDialog( "Delete build", $"Delete {build.Name} ({MB( bytes )}) for good?\n\n{build.folder}{( upload != null ? "\n\nIt was uploaded: its debug symbols and name map go with it." : "" )}", "Delete", "Cancel" ) )
                         { Shipyard.Delete( build ); ScanBuilds(); GUIUtility.ExitGUI(); }
                         GUI.backgroundColor = previous;
@@ -404,7 +442,7 @@ public sealed class ShipyardWindow : EditorWindow
 
     void UploadsCard()
     {
-        var records = Shipyard.Uploads();
+        var records = Uploads();
         using( new EditorGUILayout.VerticalScope( card ) )
         {
             GUILayout.Label( $"📜 Uploads  {Paint( $"{records.Count} recorded in {Shipyard.LOG_FOLDER}/ · local time", Gray )}", sectionTitle );
@@ -429,6 +467,7 @@ public sealed class ShipyardWindow : EditorWindow
     // a move between drives that did not finish (a crash, a cancel): resume it
     void TransfersCard()
     {
+        if( !Live ) return;
         var pending = ShipTransfer.Pending().ToList();
         if( pending.Count == 0 ) return;
         using( new EditorGUILayout.VerticalScope( card ) )

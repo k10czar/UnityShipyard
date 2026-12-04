@@ -140,7 +140,7 @@ public sealed class ShipyardWindow : EditorWindow
                 GUILayout.Label( $"💻 {who}  {Paint( MachineName, Gray )}", detail );
                 GUILayout.Label( $"🔀 commit {commit}", detail );
                 GUILayout.Label( dirty != null ? $"✏️ {Paint( $"{dirty.Substring( 2 )} uncommitted files", Amber )}" : Paint( "✅ clean", Green ), detail );
-                GUILayout.Label( "The version is yours to raise (commit it);\nthe code is stamped on every build.", detail );
+                GUILayout.Label( "The version is yours to raise. ShipLog can commit it\nwith the next successful build.", detail );
             }
             GUILayout.FlexibleSpace();
             using( new EditorGUILayout.VerticalScope() )
@@ -306,7 +306,7 @@ public sealed class ShipyardWindow : EditorWindow
                 GUILayout.Label( "Password and Steam Guard are typed in the terminal, never here.", hint );
             }
             fields.tagBuilds = EditorGUILayout.ToggleLeft( new GUIContent( "🏷️ Tag each build's commit in git (build/<version>-<code>)", "An annotated tag on the commit the build came from, pushed with the ShipLog records" ), fields.tagBuilds );
-            fields.commitShipLog = EditorGUILayout.ToggleLeft( new GUIContent( "📜 Commit and push ShipLog records", "One small JSON per build, upload, move or delete, committed alone: every clone (even another one on this machine) knows what was built, where it lies and what went up" ), fields.commitShipLog );
+            fields.commitShipLog = EditorGUILayout.ToggleLeft( new GUIContent( "📜 Commit and push ShipLog records", "Commits the build JSON with the version and shared Shipyard settings used by the build. Upload, move and delete records are committed separately." ), fields.commitShipLog );
         }
     }
 

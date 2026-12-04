@@ -87,6 +87,7 @@ namespace K10.Shipyard
         {
             var started = DateTime.Now;
             var git = Git();
+            var releaseSettings = CaptureReleaseSettings();
             var profile = BuildProfile.GetActiveBuildProfile();
             var machine = ShipyardMachine.instance;
             var project = ShipyardProject.instance;
@@ -164,10 +165,9 @@ namespace K10.Shipyard
             context.metrics.Insert( 0, new ShipMetric( "total", seconds, "s" ) );
             File.AppendAllText( Path.Combine( build.folder, "build_info.txt" ), string.Concat( context.metrics.Select( m => FormattableString.Invariant( $"metric {m.name.Replace( ' ', '_' )} {m.value:0.##} {m.unit}\n" ) ) ) );
             build.metrics = context.metrics.ToList();
-            if( machine.tagBuilds ) Tag( build, git.hash, git.dirty );
             machine.lastShipFolder = build.folder;
             machine.Save();
-            Record( "build", build );
+            RecordBuild( build, git, releaseSettings );
             Debug.Log( $"🚀 Build {"ready".Paint( ShipText.GOOD )} in {$"{seconds / 60:N1} min".Paint( ShipText.NUMBER )}: {build.description.Paint( ShipText.NAME )}, {SizeText( build.ship ).Paint( ShipText.NUMBER )} ({build.ship})\n⏱️ {string.Join( " · ", build.metrics.Skip( 1 ).Select( m => $"{m.name} {m.ToString().Paint( ShipText.NUMBER )}" ) )}" );
             return build;
         }
@@ -448,7 +448,80 @@ namespace K10.Shipyard
         public const string LOG_FOLDER = "ShipLog";
 
         /// <summary>Writes one ShipLog record about a build (and commits and pushes it alone, when set to).</summary>
+        const string PlayerSettingsPath = "ProjectSettings/ProjectSettings.asset";
+        const string ShipyardSettingsPath = "ProjectSettings/Shipyard.asset";
+        static readonly Regex VersionLine = new Regex( @"(?m)^  bundleVersion: [^\r\n]*" );
+
+        static Dictionary<string, string> CaptureReleaseSettings()
+        {
+            return new[] { PlayerSettingsPath, ShipyardSettingsPath }.Where( File.Exists )
+                .ToDictionary( path => path, File.ReadAllText );
+        }
+
+        static void RecordBuild( Build build, (string hash, bool dirty) source, Dictionary<string, string> settings )
+        {
+            var branch = RunGit( "symbolic-ref -q HEAD" );
+            var publish = ShipyardMachine.instance.commitShipLog && branch.code == 0;
+            var paths = new List<string>();
+            var versionRecorded = false;
+            var ancestor = RunGit( $"merge-base --is-ancestor {source.hash} HEAD" );
+            var advanced = RunGit( $"diff --name-only {source.hash} HEAD" );
+            // AfterBuild can commit the obfuscation map before the build record is written.
+            var sameSource = ancestor.code == 0 && advanced.code == 0 &&
+                ( advanced.output.Length == 0 || advanced.output == "ProjectSettings/ObfuscatorMapping.json" );
+
+            foreach( var entry in settings )
+            {
+                var head = RunGit( $"show HEAD:{entry.Key}" );
+                var unchanged = File.Exists( entry.Key ) && File.ReadAllText( entry.Key ) == entry.Value;
+                var working = entry.Value.Replace( "\r\n", "\n" ).Trim();
+                var committed = head.output.Replace( "\r\n", "\n" );
+                var player = entry.Key == PlayerSettingsPath;
+                if( head.code == 0 && working == committed )
+                {
+                    if( player ) versionRecorded = VersionLine.Match( committed ).Value == $"  bundleVersion: {build.Version}";
+                    continue;
+                }
+
+                // PlayerSettings also stores unrelated settings. Only include it when the build changed its version alone.
+                if( !publish || !sameSource || !unchanged ) continue;
+                if( player && ( head.code != 0 || VersionLine.Match( working ).Value != $"  bundleVersion: {build.Version}" ||
+                    VersionLine.Replace( working, "" ) != VersionLine.Replace( committed, "" ) ) ) continue;
+                paths.Add( entry.Key );
+                if( player ) versionRecorded = true;
+            }
+
+            var tag = "";
+            if( ShipyardMachine.instance.tagBuilds && source.hash != "nogit" && versionRecorded && sameSource )
+                tag = BuildTag( build );
+            else if( ShipyardMachine.instance.tagBuilds && source.hash != "nogit" )
+                Debug.LogWarning( "??? Build tag skipped because the built version could not be recorded in Git. Check the pending Player Settings changes." );
+
+            var file = WriteRecord( "build", build, null, null, tag );
+            if( publish )
+            {
+                paths.Insert( 0, file );
+                if( !CommitFiles( paths, $"Log build of build {build.Version} {build.Code} ??" ) ) return;
+            }
+
+            var tagCommit = publish && sameSource ? Git().hash : source.hash;
+            var tagged = tag.Length > 0 && Tag( build, tag, tagCommit, source.dirty );
+            if( !publish ) return;
+            if( tagged )
+            {
+                var pushed = RunGit( $"push --atomic origin \"HEAD:{branch.output}\" \"refs/tags/{tag}\"" );
+                if( pushed.code != 0 ) Debug.LogWarning( $"??? Build commit and tag {tag} were not pushed: {pushed.output}" );
+            }
+            else if( tag.Length == 0 ) PushCommit( file );
+        }
+
         public static void Record( string kind, Build build, string steamBuildId = null, string fromPath = null )
+        {
+            var file = WriteRecord( kind, build, steamBuildId, fromPath, null );
+            CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} ??" );
+        }
+
+        static string WriteRecord( string kind, Build build, string steamBuildId, string fromPath, string tag )
         {
             var now = DateTime.UtcNow;
             var info = Path.Combine( build.folder, "build_info.txt" );
@@ -476,7 +549,7 @@ namespace K10.Shipyard
                 record.steamBuildId = steamBuildId ?? "";
             }
             var tagLine = lines.FirstOrDefault( l => l.StartsWith( "tag " ) );
-            record.gitTag = tagLine != null ? tagLine.Substring( 4 ) : "";
+            record.gitTag = tag ?? ( tagLine != null ? tagLine.Substring( 4 ) : "" );
             record.metrics = ReadMetrics( lines ).ToArray();
             Directory.CreateDirectory( LOG_FOLDER );
             var file = Path.Combine( LOG_FOLDER, $"{now:yyyyMMdd-HHmmss}Z_{build.Code}_{kind}.json" ).Replace( '\\', '/' );
@@ -484,20 +557,30 @@ namespace K10.Shipyard
             cachedRecords = null;
             Debug.Log( $"📜 {kind.Paint( ShipText.NAME )} of {build.Name.Paint( ShipText.NAME )} recorded in {file.Paint( ShipText.GRAY )}" );
 
-            CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} 📜" );
+            return file;
         }
 
-        /// <summary>
-        /// Commits and pushes one file alone (whatever else is staged or changed stays as it is), when this machine
-        /// commits ShipLog records.
-        /// </summary>
+        /// <summary>Commits and pushes one file without including other staged changes.</summary>
         public static void CommitAlone( string file, string message )
         {
-            if( !ShipyardMachine.instance.commitShipLog ) return;
-            var added = RunGit( $"add -- \"{file}\"" );
-            var committed = added.code == 0 ? RunGit( $"commit -m \"{message}\" -- \"{file}\"" ) : added;
-            var pushed = committed.code == 0 ? RunGit( "push" ) : committed;
-            if( pushed.code != 0 ) Debug.LogWarning( $"📜 {file} {"not pushed".Paint( ShipText.WARN )} (commit and push it by hand): {pushed.output}" );
+            if( !ShipyardMachine.instance.commitShipLog || RunGit( "symbolic-ref -q HEAD" ).code != 0 ) return;
+            if( CommitFiles( new[] { file }, message ) ) PushCommit( file );
+        }
+
+        static bool CommitFiles( IEnumerable<string> files, string message )
+        {
+            var paths = string.Join( " ", files.Select( file => $"\"{file}\"" ) );
+            var added = RunGit( $"add -- {paths}" );
+            var committed = added.code == 0 ? RunGit( $"commit -m \"{message}\" -- {paths}" ) : added;
+            if( committed.code == 0 ) return true;
+            Debug.LogWarning( $"?? Git could not commit {paths}: {committed.output}" );
+            return false;
+        }
+
+        static void PushCommit( string file )
+        {
+            var pushed = RunGit( "push" );
+            if( pushed.code != 0 ) Debug.LogWarning( $"?? {file} was not pushed: {pushed.output}" );
         }
 
         static List<ShipRecord> cachedRecords;
@@ -611,23 +694,22 @@ namespace K10.Shipyard
 
         // ---------- helpers ----------
 
-        /// <summary>
-        /// Tags the commit a build came from (annotated: build/0.1.0-26120118KD, the minutes added when that name is
-        /// taken), notes the tag in build_info.txt and pushes it when this clone pushes its ShipLog.
-        /// </summary>
-        static void Tag( Build build, string commit, bool dirty )
+        static string BuildTag( Build build )
         {
-            if( commit == "nogit" ) return;
             var name = $"build/{build.Version}-{build.Code}";
-            if( RunGit( $"rev-parse -q --verify \"refs/tags/{name}\"" ).code == 0 ) name += DateTime.Now.ToString( "-mm" );
-            var message = $"{build.description} on {Environment.MachineName}{( dirty ? " (with uncommitted changes: this commit does not hold everything the build had)" : "" )}";
+            for( var suffix = 1; RunGit( $"show-ref --verify --quiet \"refs/tags/{name}\"" ).code == 0; suffix++ )
+                name = $"build/{build.Version}-{build.Code}-{suffix}";
+            return name;
+        }
+
+        static bool Tag( Build build, string name, string commit, bool dirty )
+        {
+            var message = $"{build.description} on {Environment.MachineName}{( dirty ? " (built with uncommitted changes)" : "" )}";
             var tagged = RunGit( $"tag -a \"{name}\" -m \"{message.Replace( "\"", "'" )}\" {commit}" );
-            if( tagged.code != 0 ) { Debug.LogWarning( $"🏷️ Could not tag {commit}: {tagged.output}" ); return; }
+            if( tagged.code != 0 ) { Debug.LogWarning( $"??? Could not tag {commit}: {tagged.output}" ); return false; }
             File.AppendAllText( Path.Combine( build.folder, "build_info.txt" ), $"tag {name}\n" );
-            Debug.Log( $"🏷️ Tagged {commit.Paint( ShipText.NUMBER )} as {name.Paint( ShipText.NAME )}{( dirty ? " (dirty)".Paint( ShipText.WARN ) : "" )}" );
-            if( !ShipyardMachine.instance.commitShipLog ) return;
-            var pushed = RunGit( $"push origin \"refs/tags/{name}\"" );
-            if( pushed.code != 0 ) Debug.LogWarning( $"🏷️ Tag {name} {"not pushed".Paint( ShipText.WARN )} (git push origin {name}): {pushed.output}" );
+            Debug.Log( $"??? Tagged {commit.Paint( ShipText.NUMBER )} as {name.Paint( ShipText.NAME )}" );
+            return true;
         }
 
         /// <summary>The tracked files changed and not committed (what makes a build dirty), as git status lists them.</summary>

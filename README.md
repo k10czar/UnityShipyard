@@ -10,6 +10,7 @@ Open it from **K10 → 🚀 Shipyard → 🚀 Open**.
 
 - **Checklist.** Every condition a build needs (and the extra ones an upload needs) is shown as passed or failed, each with what to do to fix it.
 - **Build.** Builds the active build profile into its own folder, `<output>/<code>_<profile>_<tags>/build/`. Then it copies only what ships into `ship/`. Debug symbols (`.pdb`), Unity's "DontShip"/"DoNotShip" folders and `steam_appid.txt` stay behind, so crash reports can still be read.
+- **Release commit.** On a branch with ShipLog commits enabled, a successful build commits its JSON, pending standalone version bump, and pending shared Shipyard settings captured at build start. The optional build tag points to that commit, and Git pushes both refs atomically. A detached checkout can still build the stored version.
 - **Build code.** Each build gets a code such as `26120118KD-a1b-DT15`. It holds the hour (`YYMMDDHH`), two letters of the computer's name, the commit, and `DT<n>` when `n` tracked files were changed but not committed. Codes sort by time. The code and the version go into `StreamingAssets/build_info.txt`, which the game can read at run time. Unity's own Build button stamps builds too.
 - **Version.** Bump major, minor or patch from the window (Player Settings → Version).
 - **Git tag.** Optionally tags each build's commit as `build/<version>-<code>`.

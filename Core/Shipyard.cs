@@ -495,13 +495,13 @@ namespace K10.Shipyard
             if( ShipyardMachine.instance.tagBuilds && source.hash != "nogit" && versionRecorded && sameSource )
                 tag = BuildTag( build );
             else if( ShipyardMachine.instance.tagBuilds && source.hash != "nogit" )
-                Debug.LogWarning( "??? Build tag skipped because the built version could not be recorded in Git. Check the pending Player Settings changes." );
+                Debug.LogWarning( "🏷️ Build tag skipped because the built version could not be recorded in Git. Check the pending Player Settings changes." );
 
             var file = WriteRecord( "build", build, null, null, tag );
             if( publish )
             {
                 paths.Insert( 0, file );
-                if( !CommitFiles( paths, $"Log build of build {build.Version} {build.Code} ??" ) ) return;
+                if( !CommitFiles( paths, $"Log build of build {build.Version} {build.Code} 📜" ) ) return;
             }
 
             var tagCommit = publish && sameSource ? Git().hash : source.hash;
@@ -510,7 +510,7 @@ namespace K10.Shipyard
             if( tagged )
             {
                 var pushed = RunGit( $"push --atomic origin \"HEAD:{branch.output}\" \"refs/tags/{tag}\"" );
-                if( pushed.code != 0 ) Debug.LogWarning( $"??? Build commit and tag {tag} were not pushed: {pushed.output}" );
+                if( pushed.code != 0 ) Debug.LogWarning( $"🏷️ Build commit and tag {tag} were not pushed: {pushed.output}" );
             }
             else if( tag.Length == 0 ) PushCommit( file );
         }
@@ -518,7 +518,7 @@ namespace K10.Shipyard
         public static void Record( string kind, Build build, string steamBuildId = null, string fromPath = null )
         {
             var file = WriteRecord( kind, build, steamBuildId, fromPath, null );
-            CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} ??" );
+            CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} 📜" );
         }
 
         static string WriteRecord( string kind, Build build, string steamBuildId, string fromPath, string tag )

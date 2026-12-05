@@ -332,6 +332,64 @@ public sealed class ShipyardWindow : EditorWindow
             GUI.backgroundColor = previous;
             GUILayout.Space( 6 );
         }
+        AutoUploadRow();
+    }
+
+    // the safety cover: armed, an upload goes without its prompt, until Unity closes or the target changes
+    void AutoUploadRow()
+    {
+        using( new EditorGUILayout.HorizontalScope() )
+        {
+            GUILayout.Space( 8 );
+            if( Live && AutoUpload )
+            {
+                var branch = ShipyardProject.instance.branch?.Trim();
+                var where = string.IsNullOrEmpty( branch ) ? "not set live" : $"live on '{branch}'";
+                GUILayout.Label( $"🔓 {Paint( "Uploads without asking", Amber )}  {Paint( $"{ShipyardGlobal.Account} · {where} · until Unity closes", Gray )}", rich );
+                var previous = GUI.backgroundColor;
+                GUI.backgroundColor = Amber;
+                if( GUILayout.Button( new GUIContent( "🔒 Ask again", "Put the cover back: every upload asks first" ), GUILayout.Width( 100 ) ) ) DisarmAutoUpload();
+                GUI.backgroundColor = previous;
+            }
+            else
+            {
+                GUILayout.FlexibleSpace();
+                if( GUILayout.Button( new GUIContent( "🛡️ Upload without asking…", "Lift the cover: uploads stop asking until Unity closes. Shows the risks first" ), EditorStyles.miniButton, GUILayout.Width( 170 ) ) && Live ) ArmAutoUpload();
+            }
+            GUILayout.Space( 8 );
+        }
+    }
+
+    const string AUTO_UPLOAD_KEY = "K10.Shipyard.AutoUpload";
+
+    // what the cover was lifted for: another account, app, depot or branch puts it back
+    static string UploadTarget
+    {
+        get
+        {
+            var project = ShipyardProject.instance;
+            return $"{ShipyardGlobal.Account}|{project.appId}|{project.depotId}|{project.branch?.Trim()}";
+        }
+    }
+
+    static bool AutoUpload => SessionState.GetString( AUTO_UPLOAD_KEY, "" ) == UploadTarget;
+
+    static void DisarmAutoUpload() => SessionState.EraseString( AUTO_UPLOAD_KEY );
+
+    static void ArmAutoUpload()
+    {
+        var project = ShipyardProject.instance;
+        var branch = project.branch?.Trim();
+        var live = string.IsNullOrEmpty( branch )
+            ? "Builds are uploaded but not set live: nobody gets them until you pick one in Steamworks."
+            : $"Each upload goes live on the branch '{branch}' at once: everyone on that branch downloads it, a broken build included.";
+        var message = $"🚀 Build & Upload and ☁️ Upload will send builds to Steam without asking:\n\n" +
+            $"• account {ShipyardGlobal.Account}, app {project.appId}, depot {project.depotId}\n" +
+            $"• {live}\n" +
+            "• A build finished while you are away is uploaded without a last look.\n\n" +
+            "It stays on until Unity closes, and turns off by itself if the account, app, depot or branch changes. A build an extension warns about (obfuscation off, for example) still asks.";
+        if( EditorUtility.DisplayDialog( "Upload without asking?", message, "Upload without asking", "Keep asking" ) )
+            SessionState.SetString( AUTO_UPLOAD_KEY, UploadTarget );
     }
 
     void UploadCard()
@@ -502,7 +560,14 @@ public sealed class ShipyardWindow : EditorWindow
         var branch = ShipyardProject.instance.branch?.Trim();
         var live = string.IsNullOrEmpty( branch ) ? "It will not be set live on any branch." : $"It goes live on the branch '{branch}'.";
         var warnings = string.Concat( ShipyardExtensions.Active.Select( e => e.UploadWarning( build.tags ?? new List<string>() ) ).Where( w => !string.IsNullOrEmpty( w ) ).Select( w => "\n\n" + w ) );
-        return EditorUtility.DisplayDialog( "Upload to Steam", $"Upload {build.Name} ({build.description}) with the account {ShipyardGlobal.Account}?\n\n{live}{warnings}", "Upload", "Cancel" );
+        // armed: no prompt, unless an extension has something to say about this build
+        if( AutoUpload && warnings.Length == 0 )
+        {
+            Debug.Log( $"🔓 Uploading {build.Name.Paint( ShipText.NAME )} without asking (armed until Unity closes)" );
+            return true;
+        }
+        var armed = AutoUpload ? "\n\nUploads are set to go without asking, but this build has warnings." : "";
+        return EditorUtility.DisplayDialog( "Upload to Steam", $"Upload {build.Name} ({build.description}) with the account {ShipyardGlobal.Account}?\n\n{live}{warnings}{armed}", "Upload", "Cancel" );
     }
 }
 }

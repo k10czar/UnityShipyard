@@ -59,6 +59,7 @@ Each optional part lives in its own assembly and switches on by itself when its 
   - a stable name map kept from build to build, so patches stay small and one map reads every crash report;
   - a check that `[SerializeReference]` fields and their classes carry `[DoNotRename]`;
   - a copy of the map and log beside each build, never in what ships.
+- **Health Metrics** (`K10.Shipyard.HealthMetrics.Editor`): active only when [Unity Health Metrics](https://github.com/k10czar/UnityHealthMetrics) is in the project. A build that defines `HEALTH_METRICS` is tagged and badged `metrics`, and uploading it warns first.
 
 You can write your own: implement `IShipyardExtension` in an editor assembly that references `K10.Shipyard.Editor`. It is found through `TypeCache`, and it can add build options, checks, steps before and after the player build, checks of the ship folder, badges and upload warnings.
 

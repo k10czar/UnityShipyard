@@ -2,6 +2,8 @@
 
 An editor window that builds, checks and ships a Unity game to Steam. It builds the active build profile, keeps what should not ship out of the uploaded folder, uploads with steamcmd and records every build.
 
+[![Download the latest release](https://img.shields.io/github/v/release/k10czar/UnityShipyard?style=for-the-badge&label=%E2%AC%87%20Download&color=2ea44f)](https://github.com/k10czar/UnityShipyard/releases/latest)
+
 Open it from **K10 → 🚀 Shipyard → 🚀 Open**.
 
 <a href="Documentation~/shipyard-window.png"><img src="Documentation~/shipyard-window.png" align="right" width="340" alt="The Shipyard window, showing a made-up game: checks, Steam settings, an upload in progress, the builds on this machine and the upload history"></a>

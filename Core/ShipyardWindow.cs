@@ -159,7 +159,7 @@ public sealed class ShipyardWindow : EditorWindow
                 {
                     GUILayout.FlexibleSpace();
                     var next = fields.raisePatch ? BuildStamp.Raised( Version, 2 ) : Version;
-                    fields.raisePatch = GUILayout.Toggle( fields.raisePatch, new GUIContent( $" Raise patch · builds {next}", "Every Shipyard build raises the patch version first; a build that fails or is cancelled gives the number back. Unity's own Build button never raises it" ) );
+                    fields.raisePatch = GUILayout.Toggle( fields.raisePatch, ShipyardSettingsGUI.RaisePatchContent( next ) );
                 }
                 GUILayout.Label( new GUIContent( Paint( code, Green ), "The code the next build gets: hour and computer, commit, uncommitted files" ), rightLabel );
             }
@@ -186,15 +186,7 @@ public sealed class ShipyardWindow : EditorWindow
 
             foreach( var extension in ShipyardExtensions.Active ) extension.DrawBuildOptions();
 
-            using( new EditorGUILayout.HorizontalScope() )
-            {
-                fields.outputRoot = EditorGUILayout.TextField( new GUIContent( "📁 Output", "One folder per build, kept (relative to the project, or absolute)" ), fields.outputRoot );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
-                {
-                    var chosen = EditorUtility.OpenFolderPanel( "Builds go to", fields.outputRoot, "" );
-                    if( !string.IsNullOrEmpty( chosen ) ) { fields.outputRoot = chosen; GUI.changed = true; }
-                }
-            }
+            ShipyardSettingsGUI.Output( fields, Live );
         }
     }
 
@@ -284,35 +276,19 @@ public sealed class ShipyardWindow : EditorWindow
         {
             GUILayout.Label( "☁️ Steam", sectionTitle );
             GUILayout.Label( "Shared settings are committed (ProjectSettings), this machine's are not (UserSettings).", hint );
-            var app = EditorGUILayout.LongField( new GUIContent( "🎮 AppID", "Steamworks → App Admin (committed)" ), fields.appId );
-            fields.appId = (uint)Mathf.Clamp( app, 0, uint.MaxValue );
-            fields.exeName = EditorGUILayout.TextField( new GUIContent( "🪟 Executable name", $"Without .exe; empty: the product name without spaces ({( Live ? ShipyardProject.instance.Exe : fields.exeName + ".exe" )}) (committed)" ), fields.exeName );
-            fields.uploadDefine = EditorGUILayout.TextField( new GUIContent( "🎮 Upload profile define", "A scripting define the active build profile must have to upload, e.g. the Steam profile's. Empty: none (committed)" ), fields.uploadDefine );
-            var depot = EditorGUILayout.LongField( new GUIContent( "📦 Windows depot", "Steamworks → SteamPipe → Depots (committed)" ), fields.depotId );
-            fields.depotId = (uint)Mathf.Clamp( depot, 0, uint.MaxValue );
-            fields.branch = EditorGUILayout.TextField( new GUIContent( "🌿 Set live on branch", "Made in Steamworks first. Empty: uploaded, not set live. Never 'default' (committed)" ), fields.branch );
-            if( string.IsNullOrWhiteSpace( fields.branch ) ) GUILayout.Label( "Uploaded builds will not be set live: pick it in Steamworks → Builds.", hint );
+            ShipyardSettingsGUI.AppId( fields );
+            ShipyardSettingsGUI.ExeName( fields, Live ? ShipyardProject.instance.Exe : fields.exeName + ".exe" );
+            ShipyardSettingsGUI.UploadDefine( fields );
+            ShipyardSettingsGUI.Depot( fields );
+            ShipyardSettingsGUI.Branch( fields, hint );
 
             EditorGUILayout.Space( 4 );
             GUILayout.Label( $"💻 This computer, every project ({SettingsFile})", EditorStyles.miniBoldLabel );
-            fields.account = EditorGUILayout.TextField( new GUIContent( "👤 Steam account", "The account that uploads, for every project on this computer (%APPDATA%/K10/Ship.json). No password here: steamcmd keeps the login made in its terminal" ), fields.account );
-            using( new EditorGUILayout.HorizontalScope() )
-            {
-                fields.steamCmd = EditorGUILayout.TextField( new GUIContent( "🛠️ steamcmd.exe", "Steamworks SDK: tools/ContentBuilder/builder/steamcmd.exe, for every project on this computer" ), fields.steamCmd );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
-                {
-                    var chosen = EditorUtility.OpenFilePanel( "steamcmd.exe", Path.GetDirectoryName( fields.steamCmd ?? "" ), "exe" );
-                    if( !string.IsNullOrEmpty( chosen ) ) { fields.steamCmd = chosen; GUI.changed = true; }
-                }
-            }
-            using( new EditorGUILayout.HorizontalScope() )
-            {
-                if( GUILayout.Button( new GUIContent( "🔑 Log in to steamcmd (once)", "Opens a terminal: type the password and the Steam Guard code there. steamcmd keeps the login for the uploads" ), GUILayout.Height( 22 ) ) && Live )
-                    Shipyard.LoginInTerminal();
-                GUILayout.Label( "Password and Steam Guard are typed in the terminal, never here.", hint );
-            }
-            fields.tagBuilds = EditorGUILayout.ToggleLeft( new GUIContent( "🏷️ Tag each build's commit in git (build/<version>-<code>)", "An annotated tag on the commit the build came from, pushed with the ShipLog records" ), fields.tagBuilds );
-            fields.commitShipLog = EditorGUILayout.ToggleLeft( new GUIContent( "📜 Commit and push ShipLog records", "Commits the build JSON with the version and shared Shipyard settings used by the build. Upload, move and delete records are committed separately." ), fields.commitShipLog );
+            ShipyardSettingsGUI.Account( fields );
+            ShipyardSettingsGUI.SteamCmd( fields, Live );
+            ShipyardSettingsGUI.Login( Live, hint );
+            ShipyardSettingsGUI.TagBuilds( fields );
+            ShipyardSettingsGUI.CommitShipLog( fields );
         }
     }
 
@@ -446,17 +422,9 @@ public sealed class ShipyardWindow : EditorWindow
                 GUILayout.FlexibleSpace();
                 if( GUILayout.Button( new GUIContent( "🔄", "Scan again" ), EditorStyles.miniButton, GUILayout.Width( 28 ) ) ) ScanBuilds();
             }
-            using( new EditorGUILayout.HorizontalScope() )
-            {
-                EditorGUI.BeginChangeCheck();
-                fields.backupBase = EditorGUILayout.TextField( new GUIContent( "🗄️ Backup base folder", $"Old builds of every game go here, each in its own subfolder (this one: {BackupRoot}). For every project on this computer; empty: Builds/Backup in the project" ), fields.backupBase );
-                if( GUILayout.Button( "…", GUILayout.Width( 26 ) ) && Live )
-                {
-                    var chosen = EditorUtility.OpenFolderPanel( "Backup builds of every game to", fields.backupBase, "" );
-                    if( !string.IsNullOrEmpty( chosen ) ) { fields.backupBase = chosen; GUI.changed = true; }
-                }
-                if( EditorGUI.EndChangeCheck() && Live ) { fields.Write(); ScanBuilds(); }
-            }
+            EditorGUI.BeginChangeCheck();
+            ShipyardSettingsGUI.BackupBase( fields, Live, BackupRoot );
+            if( EditorGUI.EndChangeCheck() && Live ) { fields.Write(); ScanBuilds(); }
             if( builds.Count == 0 ) { GUILayout.Label( "No build yet on this machine.", hint ); return; }
 
             var uploads = Uploads();

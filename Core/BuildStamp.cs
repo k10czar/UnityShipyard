@@ -13,7 +13,7 @@ namespace K10.Shipyard
 /// letters), the first three characters of the commit it came from, and, when tracked files were changed and not
 /// committed, DT and how many (DT2 is a little, DT40 a lot). Sorted by name, codes keep the order of time. The code goes
 /// into StreamingAssets/build_info.txt, read at run time by BuildInfo, next to the version (Player Settings →
-/// Version, raised by hand in the Shipyard window).
+/// Version, raised in the Shipyard window: by hand, or its patch on every build).
 /// </summary>
 public sealed class BuildStamp : BuildPlayerProcessor
 {
@@ -66,12 +66,18 @@ public sealed class BuildStamp : BuildPlayerProcessor
     /// <summary>Raises one part of the version (0 major, 1 minor, 2 patch), zeroing the parts after it.</summary>
     public static void Bump( int part )
     {
-        var parts = PlayerSettings.bundleVersion.Split( '.' ).Select( p => int.TryParse( p, out var n ) ? n : 0 ).ToList();
+        PlayerSettings.bundleVersion = Raised( PlayerSettings.bundleVersion, part );
+        AssetDatabase.SaveAssets();
+    }
+
+    /// <summary>A version with one part raised, as Bump would leave it.</summary>
+    public static string Raised( string version, int part )
+    {
+        var parts = version.Split( '.' ).Select( p => int.TryParse( p, out var n ) ? n : 0 ).ToList();
         while( parts.Count < 3 ) parts.Add( 0 );
         parts[part]++;
         for( int i = part + 1; i < parts.Count; i++ ) parts[i] = 0;
-        PlayerSettings.bundleVersion = string.Join( ".", parts.Take( 3 ) );
-        AssetDatabase.SaveAssets();
+        return string.Join( ".", parts.Take( 3 ) );
     }
 }
 }

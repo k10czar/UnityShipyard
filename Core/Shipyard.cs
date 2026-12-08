@@ -85,13 +85,33 @@ namespace K10.Shipyard
         /// <summary>Builds the active profile into a new folder and prepares what ships; null when the build or its check failed.</summary>
         public static Build? BuildPlayer()
         {
-            var started = DateTime.Now;
+            // read before the version is raised: that change is the build's own, not an uncommitted one in its code
             var git = Git();
+            var code = BuildStamp.Make();
+            var previous = PlayerSettings.bundleVersion;
+            var raise = ShipyardMachine.instance.raisePatch;
+            if( raise ) BuildStamp.Bump( 2 );
+            Build? build = null;
+            try { return build = BuildAtVersion( git, code ); }
+            finally
+            {
+                // failed or cancelled: the number is not spent
+                if( raise && build == null )
+                {
+                    PlayerSettings.bundleVersion = previous;
+                    AssetDatabase.SaveAssets();
+                    Debug.Log( $"🏷️ Version back to {previous.Paint( ShipText.NUMBER )}: no build was made" );
+                }
+            }
+        }
+
+        static Build? BuildAtVersion( (string hash, bool dirty) git, string code )
+        {
+            var started = DateTime.Now;
             var releaseSettings = CaptureReleaseSettings();
             var profile = BuildProfile.GetActiveBuildProfile();
             var machine = ShipyardMachine.instance;
             var project = ShipyardProject.instance;
-            var code = BuildStamp.Make();
             BuildStamp.Pending = code;
 
             var context = new ShipBuildContext { started = DateTime.UtcNow };

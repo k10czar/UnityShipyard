@@ -11,7 +11,7 @@ namespace K10.Shipyard
         public string exeName, uploadDefine, branch;
         public string account, steamCmd, backupBase;
         public string outputRoot;
-        public bool tagBuilds, commitShipLog;
+        public bool tagBuilds, commitShipLog, raisePatch;
 
         public static ShipyardFields Read()
         {
@@ -30,6 +30,7 @@ namespace K10.Shipyard
                 outputRoot = machine.outputRoot,
                 tagBuilds = machine.tagBuilds,
                 commitShipLog = machine.commitShipLog,
+                raisePatch = machine.raisePatch,
             };
         }
 
@@ -45,6 +46,7 @@ namespace K10.Shipyard
             machine.outputRoot = outputRoot;
             machine.tagBuilds = tagBuilds;
             machine.commitShipLog = commitShipLog;
+            machine.raisePatch = raisePatch;
             // each saves only when it changed
             ShipyardGlobal.Account = account;
             ShipyardGlobal.SteamCmd = steamCmd;

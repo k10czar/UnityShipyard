@@ -96,8 +96,8 @@ public sealed class ShipyardWindow : EditorWindow
         }
 
         scroll = EditorGUILayout.BeginScrollView( scroll );
-        Header();
         EditorGUI.BeginChangeCheck();
+        Header( fields );
         BuildCard( fields );
         ChecksCard();
         SteamCard( fields );
@@ -115,7 +115,7 @@ public sealed class ShipyardWindow : EditorWindow
 
     // two columns: small details of the next build on the left; on the right, what is looked at most: the game,
     // its version (big) with the buttons that raise it, and the next build's code
-    void Header()
+    void Header( ShipyardFields fields )
     {
         versionStyle ??= new GUIStyle( EditorStyles.boldLabel ) { fontSize = 24, richText = true, fixedHeight = 32, alignment = TextAnchor.MiddleRight };
         rightLabel ??= new GUIStyle( rich ) { alignment = TextAnchor.MiddleRight, wordWrap = false };
@@ -140,7 +140,7 @@ public sealed class ShipyardWindow : EditorWindow
                 GUILayout.Label( $"💻 {who}  {Paint( MachineName, Gray )}", detail );
                 GUILayout.Label( $"🔀 commit {commit}", detail );
                 GUILayout.Label( dirty != null ? $"✏️ {Paint( $"{dirty.Substring( 2 )} uncommitted files", Amber )}" : Paint( "✅ clean", Green ), detail );
-                GUILayout.Label( "The version is yours to raise. ShipLog can commit it\nwith the next successful build.", detail );
+                GUILayout.Label( "ShipLog can commit a raised version with the next\nsuccessful build.", detail );
             }
             GUILayout.FlexibleSpace();
             using( new EditorGUILayout.VerticalScope() )
@@ -154,6 +154,12 @@ public sealed class ShipyardWindow : EditorWindow
                     if( GUILayout.Button( new GUIContent( "＋ major", "0.2.0 → 1.0.0" ), EditorStyles.miniButtonLeft, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 0 );
                     if( GUILayout.Button( new GUIContent( "＋ minor", "0.1.1 → 0.2.0" ), EditorStyles.miniButtonMid, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 1 );
                     if( GUILayout.Button( new GUIContent( "＋ patch", "0.1.0 → 0.1.1" ), EditorStyles.miniButtonRight, GUILayout.Width( 64 ) ) && Live ) BuildStamp.Bump( 2 );
+                }
+                using( new EditorGUILayout.HorizontalScope() )
+                {
+                    GUILayout.FlexibleSpace();
+                    var next = fields.raisePatch ? BuildStamp.Raised( Version, 2 ) : Version;
+                    fields.raisePatch = GUILayout.Toggle( fields.raisePatch, new GUIContent( $" Raise patch · builds {next}", "Every Shipyard build raises the patch version first; a build that fails or is cancelled gives the number back. Unity's own Build button never raises it" ) );
                 }
                 GUILayout.Label( new GUIContent( Paint( code, Green ), "The code the next build gets: hour and computer, commit, uncommitted files" ), rightLabel );
             }

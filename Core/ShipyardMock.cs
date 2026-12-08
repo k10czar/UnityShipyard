@@ -53,6 +53,7 @@ namespace K10.Shipyard
                 outputRoot = "Builds/Ship",
                 tagBuilds = true,
                 commitShipLog = true,
+                raisePatch = true,
             };
 
             ShipCheck Check( string label, bool forUpload = false ) => new ShipCheck { label = label, ok = true, fix = "", forUpload = forUpload };

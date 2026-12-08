@@ -14,6 +14,8 @@ namespace K10.Shipyard
         public bool commitShipLog = true;
         [Tooltip( "Tag the commit each build came from (build/<version>-<code>) and push the tag" )]
         public bool tagBuilds = true;
+        [Tooltip( "Every Shipyard build raises the patch version; a build that fails gives the number back" )]
+        public bool raisePatch = true;
         public string lastShipFolder = "";
 
         // saved here before they became global (ShipyardGlobal): read once to fill %APPDATA%/K10/Ship.json

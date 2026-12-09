@@ -56,7 +56,8 @@ namespace K10.Shipyard
             };
         }
 
-        static string JournalPath( string target ) => Path.Combine( FOLDER, Path.GetFileName( target ) + ".json" );
+        // named after the target and its parent: two builds' debug folders are both called debug
+        static string JournalPath( string target ) => Path.Combine( FOLDER, $"{Path.GetFileName( Path.GetDirectoryName( target ) )}_{Path.GetFileName( target )}.json" );
 
         /// <summary>The moves that did not finish ("source → target").</summary>
         public static IEnumerable<string> Pending()
@@ -80,11 +81,11 @@ namespace K10.Shipyard
             }
         }
 
-        /// <summary>Moves a folder into another root; true when it is fully there and the source is gone.</summary>
-        public static bool Move( string source, string root, out string target )
+        /// <summary>Moves a folder into another root (under its own name, or the one given); true when it is fully there and the source is gone.</summary>
+        public static bool Move( string source, string root, out string target, string name = null )
         {
             source = Path.GetFullPath( source );
-            target = Path.GetFullPath( Path.Combine( root, Path.GetFileName( source ) ) );
+            target = Path.GetFullPath( Path.Combine( root, name ?? Path.GetFileName( source ) ) );
             if( Directory.Exists( target ) ) { Debug.LogError( $"🗄️ {target} already exists" ); return false; }
             Directory.CreateDirectory( Path.GetFullPath( root ) );
 

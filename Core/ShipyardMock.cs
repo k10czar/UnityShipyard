@@ -24,6 +24,7 @@ namespace K10.Shipyard
         public List<ShipCheck> checks;
         public List<Shipyard.Build> builds;
         public Dictionary<string, long> sizes = new Dictionary<string, long>();
+        public Dictionary<string, long> debugSizes = new Dictionary<string, long>();
         public List<Shipyard.ShipRecord> uploads;
         public bool uploading = true;
         public float progress = .64f;
@@ -75,14 +76,15 @@ namespace K10.Shipyard
 
             // newest first, as the window lists them: the one going up now, two of the last version, an old one on backup
             mock.builds = new List<Shipyard.Build>();
-            void Build( string root, string version, string code, string tag, long megabytes, params ShipMetric[] metrics )
+            void Build( string root, string version, string code, string tag, long megabytes, long debugMegabytes, params ShipMetric[] metrics )
             {
                 var folder = System.IO.Path.GetFullPath( $"{root}/{code}_{mock.profile}_{tag}" );
+                mock.debugSizes[folder] = debugMegabytes * MB;
                 mock.builds.Add( new Shipyard.Build
                 {
                     folder = folder,
-                    raw = folder + "/build",
-                    ship = folder + "/ship",
+                    ship = folder + "/build",
+                    debug = folder + "/debug",
                     description = $"{version} ({code}) {tag} {mock.profile}",
                     tags = new List<string> { tag },
                     metrics = metrics.ToList(),
@@ -94,10 +96,10 @@ namespace K10.Shipyard
                 new ShipMetric( "total", total, "s" ), new ShipMetric( "addressables", addressables, "s" ),
                 new ShipMetric( "player", player, "s" ), new ShipMetric( "shaders", shaders, "CPU min" ), new ShipMetric( "ship folder", ship, "s" ),
             };
-            Build( OUTPUT, "1.4.2", mock.code, ObfuscatorTag, 1342, Times( 588, 74, 412, 38.5, 6.2 ) );
-            Build( OUTPUT, "1.4.1", Code( 26, "c41" ), ObfuscatorTag, 1318, Times( 214, 21, 171, 2.1, 5.8 ) );
-            Build( OUTPUT, "1.4.1", Code( 29, "c41" ), "plain", 1296, Times( 163, 20, 128, 1.8, 5.5 ) );
-            Build( mock.backupRoot, "1.3.0", Code( 24 * 12 + 5, "9a0" ), ObfuscatorTag, 1187, Times( 1630, 102, 1355, 151.2, 7.9 ) );
+            Build( OUTPUT, "1.4.2", mock.code, ObfuscatorTag, 3742, 2400, Times( 588, 74, 412, 38.5, 0.1 ) );
+            Build( OUTPUT, "1.4.1", Code( 26, "c41" ), ObfuscatorTag, 1318, 0, Times( 214, 21, 171, 2.1, 0.1 ) );
+            Build( OUTPUT, "1.4.1", Code( 29, "c41" ), "plain", 1296, 0, Times( 163, 20, 128, 1.8, 0.1 ) );
+            Build( mock.backupRoot, "1.3.0", Code( 24 * 12 + 5, "9a0" ), ObfuscatorTag, 1187, 0, Times( 1630, 102, 1355, 151.2, 0.1 ) );
             mock.lastShipFolder = mock.builds[0].folder;
 
             Shipyard.ShipRecord Upload( double hoursAgo, string version, string code, string branch, string id, string commit, string tag = ObfuscatorTag ) => new Shipyard.ShipRecord

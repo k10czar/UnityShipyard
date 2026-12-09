@@ -394,18 +394,26 @@ public sealed class ShipyardWindow : EditorWindow
 
     List<Shipyard.Build> builds;
     readonly Dictionary<string, long> sizes = new Dictionary<string, long>();
+    // what each build keeps but does not ship: debug/ beside it and its parked copy (a legacy build: its whole raw output)
+    readonly Dictionary<string, long> debugSizes = new Dictionary<string, long>();
 
     void ScanBuilds()
     {
         sizes.Clear();
+        debugSizes.Clear();
         if( !Live )
         {
             builds = mock.builds;
             foreach( var pair in mock.sizes ) sizes[pair.Key] = pair.Value;
+            foreach( var pair in mock.debugSizes ) debugSizes[pair.Key] = pair.Value;
             return;
         }
         builds = Shipyard.BuildsHere();
-        foreach( var build in builds ) sizes[build.folder] = Shipyard.FolderBytes( build.folder );
+        foreach( var build in builds )
+        {
+            sizes[build.folder] = Shipyard.FolderBytes( build.folder );
+            debugSizes[build.folder] = Shipyard.FolderBytes( build.debug ) + Shipyard.FolderBytes( build.parked );
+        }
     }
 
     static string MB( long bytes ) => bytes >= 1L << 30 ? $"{bytes / (float)( 1L << 30 ):N1} GB" : $"{bytes / 1048576f:N0} MB";
@@ -451,9 +459,11 @@ public sealed class ShipyardWindow : EditorWindow
                         var partsOf = build.metrics.Where( m => m.name != "total" ).Select( m => $"{m.name} {m}" );
                         GUILayout.Label( $"⏱️ {Paint( total.ToString(), Blue )}  {Paint( string.Join( " · ", partsOf ), Gray )}", hint );
                     }
+                    DebugLine( build, upload != null, backup );
                     using( new EditorGUILayout.HorizontalScope() )
                     {
                         if( GUILayout.Button( new GUIContent( "📂", build.folder ), EditorStyles.miniButtonLeft, GUILayout.Width( 30 ) ) && Live ) EditorUtility.RevealInFinder( build.ship );
+                        if( GUILayout.Button( new GUIContent( "▶️", $"Play {build.Name} from its ship folder" ), EditorStyles.miniButtonMid, GUILayout.Width( 30 ) ) && Live ) Shipyard.Play( build );
                         using( new EditorGUI.DisabledScope( Uploading ) )
                             if( GUILayout.Button( new GUIContent( "☁️ Upload", $"Upload {build.Name} to Steam" ), EditorStyles.miniButtonMid ) && Live && Confirm( build ) ) Shipyard.Upload( build );
                         using( new EditorGUI.DisabledScope( backup == null || onBackup ) )
@@ -469,6 +479,43 @@ public sealed class ShipyardWindow : EditorWindow
                     }
                 }
             }
+        }
+    }
+
+    // what a build keeps beside what ships (debug symbols, the IL2CPP C++), where it is, and what to do with it
+    void DebugLine( Shipyard.Build build, bool uploaded, string backup )
+    {
+        debugSizes.TryGetValue( build.folder, out var bytes );
+        var here = Live ? Directory.Exists( build.debug ) : bytes > 0 && build.parked == null;
+        if( bytes == 0 && !build.legacy ) return;
+        using( new EditorGUILayout.HorizontalScope() )
+        {
+            var where = build.legacy ? Paint( "old layout: what ships is stored twice", Amber )
+                : build.parked != null && !here ? Paint( "on backup", Blue ) : Paint( "beside the build", Gray );
+            GUILayout.Label( $"🐞 {Paint( "debug", Gray )} {Paint( MB( bytes ), Gray )}  {where}", hint );
+            GUILayout.FlexibleSpace();
+            if( build.legacy )
+            {
+                if( GUILayout.Button( new GUIContent( "🧹 Slim", "Keep one copy of what ships and move the debug files to debug/" ), EditorStyles.miniButtonLeft ) && Live )
+                { Shipyard.Slim( build ); ScanBuilds(); GUIUtility.ExitGUI(); }
+            }
+            else if( build.parked != null && !here )
+            {
+                if( GUILayout.Button( new GUIContent( "↩️ Bring back", $"Move it back from {build.parked}" ), EditorStyles.miniButtonLeft ) && Live )
+                { Shipyard.RestoreDebug( build ); ScanBuilds(); GUIUtility.ExitGUI(); }
+            }
+            else
+            {
+                using( new EditorGUI.DisabledScope( backup == null ) )
+                    if( GUILayout.Button( new GUIContent( "🗄️ To backup", backup == null ? "Set a backup folder first" : $"Move the debug files to {Path.Combine( backup, "ShipDebug" )}" ), EditorStyles.miniButtonLeft ) && Live )
+                    { Shipyard.ParkDebug( build ); ScanBuilds(); GUIUtility.ExitGUI(); }
+            }
+            var previous = GUI.backgroundColor;
+            GUI.backgroundColor = Red;
+            if( GUILayout.Button( new GUIContent( "🗑️", "Delete the debug files: what ships stays" ), EditorStyles.miniButtonRight, GUILayout.Width( 30 ) ) && Live
+                && EditorUtility.DisplayDialog( "Delete debug files", $"Delete the debug files of {build.Name} ({MB( bytes )})? What ships stays.{( uploaded ? "\n\nIt was uploaded: without its symbols (GameAssembly.pdb), a native crash of this version can no longer be read." : "" )}", "Delete", "Cancel" ) )
+            { Shipyard.DeleteDebug( build ); ScanBuilds(); GUIUtility.ExitGUI(); }
+            GUI.backgroundColor = previous;
         }
     }
 

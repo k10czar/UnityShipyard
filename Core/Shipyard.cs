@@ -32,11 +32,23 @@ namespace K10.Shipyard
         static readonly string[] NotShippedFiles = { ".pdb" };
         static readonly string[] NotShippedNames = { "steam_appid.txt" };
 
+        // a build folder: build/ is what goes to Steam, debug/ what Unity made beside it that must not ship (symbols,
+        // the IL2CPP C++). Builds made before held Unity's whole output in build/ and a copy of what ships in ship/
+        const string SHIP_FOLDER = "build";
+        const string DEBUG_FOLDER = "debug";
+        const string LEGACY_SHIP_FOLDER = "ship";
+        // where a build's debug folder waits under the backup root, out of the build list
+        const string PARKED_DEBUG_ROOT = "ShipDebug";
+        // a build_info.txt line: the build was made but what ships failed its check
+        const string CHECK_FAILED = "check failed";
+
         public struct Build
         {
             public string folder;     // the whole build folder
-            public string raw;        // what Unity made
             public string ship;       // what goes to Steam
+            public string debug;      // what must not ship (debug symbols, the IL2CPP C++); may not exist
+            public string parked;     // the debug folder moved to the backup root, when it is there
+            public bool legacy;       // made before debug/: build/ holds Unity's whole output, ship/ a copy of what ships
             public string description;
             public List<string> tags;
             public List<ShipMetric> metrics;
@@ -127,14 +139,14 @@ namespace K10.Shipyard
                 // two builds in the same hour on one machine share a code: the folder gets the minutes too
                 if( Directory.Exists( Path.Combine( machine.outputRoot, name ) ) ) name += started.ToString( "_mm" );
                 context.folder = Path.GetFullPath( Path.Combine( machine.outputRoot, name ) );
-                Directory.CreateDirectory( Path.Combine( context.folder, "build" ) );
+                Directory.CreateDirectory( Path.Combine( context.folder, SHIP_FOLDER ) );
 
                 // the player build holds the Addressables content build (it runs first, inside it)
                 var playerStarted = DateTime.Now;
                 report = BuildPipeline.BuildPlayer( new BuildPlayerWithProfileOptions
                 {
                     buildProfile = profile,
-                    locationPathName = Path.Combine( context.folder, "build", project.Exe ),
+                    locationPathName = Path.Combine( context.folder, SHIP_FOLDER, project.Exe ),
                 } );
                 context.metrics.Add( new ShipMetric( "player", ( DateTime.Now - playerStarted ).TotalSeconds, "s" ) );
             }
@@ -150,8 +162,8 @@ namespace K10.Shipyard
             var build = new Build
             {
                 folder = context.folder,
-                raw = Path.Combine( context.folder, "build" ),
-                ship = Path.Combine( context.folder, "ship" ),
+                ship = Path.Combine( context.folder, SHIP_FOLDER ),
+                debug = Path.Combine( context.folder, DEBUG_FOLDER ),
                 description = $"{PlayerSettings.bundleVersion} ({code}) {string.Join( " ", context.tags )} {profile.name}".Replace( "  ", " " ),
                 tags = context.tags.ToList(),
             };
@@ -169,7 +181,7 @@ namespace K10.Shipyard
             }
 
             var stageStarted = DateTime.Now;
-            Stage( build.raw, build.ship );
+            SetAside( build.ship, build.debug );
             context.metrics.Add( new ShipMetric( "ship folder", ( DateTime.Now - stageStarted ).TotalSeconds, "s" ) );
             var problems = context.problems.ToList();
             problems.AddRange( CheckShipFolder( build.ship ) );
@@ -177,6 +189,7 @@ namespace K10.Shipyard
             if( problems.Count > 0 )
             {
                 foreach( var problem in problems ) Debug.LogError( $"🚀 Ship check: {problem}" );
+                File.AppendAllText( Path.Combine( build.folder, "build_info.txt" ), string.Concat( problems.Select( p => $"{CHECK_FAILED} {p}\n" ) ) );
                 return null;
             }
 
@@ -195,20 +208,24 @@ namespace K10.Shipyard
         /// <summary>The build last made on this machine, if its folder is still there.</summary>
         public static Build? Last() => FromFolder( ShipyardMachine.instance.lastShipFolder );
 
-        // copies what ships, leaving debug symbols and Unity's do-not-ship folders behind
-        static void Stage( string raw, string ship )
+        // moves debug symbols, Unity's do-not-ship folders and the dev AppID file out of what ships, keeping their
+        // relative paths: renames on one drive, nothing copied
+        static void SetAside( string ship, string debug )
         {
-            foreach( var file in Directory.GetFiles( raw, "*", SearchOption.AllDirectories ) )
+            void Out( string path, bool isFolder )
             {
-                var relative = file.Substring( raw.Length + 1 );
-                var folders = Path.GetDirectoryName( relative ) ?? "";
-                if( folders.Split( Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar ).Any( NotShippedFolder ) ) continue;
-                if( NotShippedFiles.Any( e => relative.EndsWith( e, StringComparison.OrdinalIgnoreCase ) ) ) continue;
-                if( NotShippedNames.Any( n => Path.GetFileName( relative ).Equals( n, StringComparison.OrdinalIgnoreCase ) ) ) continue;
-                var target = Path.Combine( ship, relative );
+                var target = Path.Combine( debug, path.Substring( ship.Length + 1 ) );
                 Directory.CreateDirectory( Path.GetDirectoryName( target ) );
-                File.Copy( file, target, true );
+                if( isFolder ) Directory.Move( path, target );
+                else File.Move( path, target );
             }
+            // shortest first: a do-not-ship folder inside another one goes with its parent
+            foreach( var folder in Directory.GetDirectories( ship, "*", SearchOption.AllDirectories ).Where( d => NotShippedFolder( Path.GetFileName( d ) ) ).OrderBy( d => d.Length ).ToList() )
+                if( Directory.Exists( folder ) ) Out( folder, true );
+            foreach( var file in Directory.GetFiles( ship, "*", SearchOption.AllDirectories ) )
+                if( NotShippedFiles.Any( e => file.EndsWith( e, StringComparison.OrdinalIgnoreCase ) )
+                    || NotShippedNames.Any( n => Path.GetFileName( file ).Equals( n, StringComparison.OrdinalIgnoreCase ) ) )
+                    Out( file, false );
         }
 
         /// <summary>What must never reach players, found in a ship folder (empty: none).</summary>
@@ -629,15 +646,24 @@ namespace K10.Shipyard
         /// <summary>A build folder (one with build_info.txt) read back.</summary>
         public static Build? FromFolder( string folder )
         {
-            if( string.IsNullOrEmpty( folder ) || !Directory.Exists( Path.Combine( folder, "ship" ) ) ) return null;
+            if( string.IsNullOrEmpty( folder ) ) return null;
+            folder = Path.GetFullPath( folder );
+            var legacy = Directory.Exists( Path.Combine( folder, LEGACY_SHIP_FOLDER ) );
+            var ship = Path.Combine( folder, legacy ? LEGACY_SHIP_FOLDER : SHIP_FOLDER );
+            if( !Directory.Exists( ship ) ) return null;
             var info = Path.Combine( folder, "build_info.txt" );
             var lines = File.Exists( info ) ? File.ReadAllLines( info ) : new string[0];
+            // a build that failed, or whose ship check failed, is not listed (legacy ones never got a ship/ then)
+            if( !legacy && ( lines.Any( l => l.StartsWith( "result " ) && !l.StartsWith( "result Succeeded" ) ) || lines.Any( l => l.StartsWith( CHECK_FAILED ) ) ) ) return null;
             var tagLine = lines.FirstOrDefault( l => l.StartsWith( "tags " ) );
+            var parked = ParkedDebugPath( folder );
             return new Build
             {
-                folder = Path.GetFullPath( folder ),
-                raw = Path.Combine( folder, "build" ),
-                ship = Path.Combine( folder, "ship" ),
+                folder = folder,
+                ship = ship,
+                debug = Path.Combine( folder, legacy ? SHIP_FOLDER : DEBUG_FOLDER ),
+                parked = parked != null && Directory.Exists( parked ) ? parked : null,
+                legacy = legacy,
                 description = lines.Length > 0 ? lines[0] : Path.GetFileName( folder ),
                 tags = tagLine != null ? tagLine.Substring( 5 ).Split( new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries ).ToList()
                     : lines.Contains( "obfuscated" ) ? new List<string> { "obf" } : new List<string>(),
@@ -697,8 +723,12 @@ namespace K10.Shipyard
         /// <summary>Deletes a build folder for good, and records it.</summary>
         public static bool Delete( Build build )
         {
-            var sizeMB = FolderBytes( build.folder ) / 1048576;
-            try { Directory.Delete( build.folder, true ); }
+            var sizeMB = ( FolderBytes( build.folder ) + FolderBytes( build.parked ) ) / 1048576;
+            try
+            {
+                Directory.Delete( build.folder, true );
+                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( build.parked, true );
+            }
             catch( Exception e )
             {
                 Debug.LogError( $"🗑️ Could not delete {build.Name}: {e.Message}" );
@@ -710,7 +740,125 @@ namespace K10.Shipyard
         }
 
         public static long FolderBytes( string folder ) =>
-            Directory.Exists( folder ) ? Directory.GetFiles( folder, "*", SearchOption.AllDirectories ).Sum( f => new FileInfo( f ).Length ) : 0;
+            !string.IsNullOrEmpty( folder ) && Directory.Exists( folder ) ? Directory.GetFiles( folder, "*", SearchOption.AllDirectories ).Sum( f => new FileInfo( f ).Length ) : 0;
+
+        // ---------- what does not ship ----------
+
+        /// <summary>Where a build's debug folder waits under the backup root (null: no backup root).</summary>
+        static string ParkedDebugPath( string folder )
+        {
+            var backup = ShipyardGlobal.BackupRoot;
+            if( string.IsNullOrWhiteSpace( backup ) ) return null;
+            return Path.GetFullPath( Path.Combine( backup, PARKED_DEBUG_ROOT, Path.GetFileName( folder ) + "_debug" ) );
+        }
+
+        /// <summary>
+        /// Turns a build made before debug/ into the current layout: Unity's do-not-ship files go to debug/, the rest
+        /// of its output (a copy of ship/) is deleted, and ship/ becomes build/. Returns the build as it is now.
+        /// </summary>
+        public static Build? Slim( Build build )
+        {
+            if( !build.legacy ) return build;
+            var raw = Path.Combine( build.folder, SHIP_FOLDER );
+            var debug = Path.Combine( build.folder, DEBUG_FOLDER );
+            var before = FolderBytes( build.folder );
+            try
+            {
+                if( Directory.Exists( raw ) )
+                {
+                    SetAside( raw, debug );
+                    // what is left was copied into ship/: anything else is kept, never deleted
+                    var extra = Directory.GetFiles( raw, "*", SearchOption.AllDirectories )
+                        .Where( f => { var copy = Path.Combine( build.ship, f.Substring( raw.Length + 1 ) ); return !File.Exists( copy ) || new FileInfo( copy ).Length != new FileInfo( f ).Length; } )
+                        .ToList();
+                    if( extra.Count > 0 )
+                    {
+                        Debug.LogError( $"🧹 {build.Name} not slimmed: {extra.Count} file(s) of its build are not in ship/ ({string.Join( ", ", extra.Take( 3 ).Select( Path.GetFileName ) )}). Nothing was deleted; debug/ holds what does not ship." );
+                        return FromFolder( build.folder );
+                    }
+                    Directory.Delete( raw, true );
+                }
+                Directory.Move( build.ship, raw );
+            }
+            catch( Exception e )
+            {
+                Debug.LogError( $"🧹 Could not slim {build.Name}: {e.Message}" );
+                return FromFolder( build.folder );
+            }
+            Debug.Log( $"🧹 Slimmed {build.Name.Paint( ShipText.NAME )}: {( ( before - FolderBytes( build.folder ) ) / 1048576 ).ToString().Paint( ShipText.NUMBER )} MB freed, debug kept in {debug.Paint( ShipText.GRAY )}" );
+            return FromFolder( build.folder );
+        }
+
+        /// <summary>Deletes what a build keeps but does not ship (beside it or on the backup), and records it.</summary>
+        public static bool DeleteDebug( Build build )
+        {
+            var slim = Slim( build );
+            if( slim == null || slim.Value.legacy ) return false;
+            build = slim.Value;
+            var sizeMB = ( FolderBytes( build.debug ) + FolderBytes( build.parked ) ) / 1048576;
+            try
+            {
+                if( Directory.Exists( build.debug ) ) Directory.Delete( build.debug, true );
+                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( build.parked, true );
+            }
+            catch( Exception e )
+            {
+                Debug.LogError( $"🗑️ Could not delete the debug files of {build.Name}: {e.Message}" );
+                return false;
+            }
+            Record( "strip", build );
+            Debug.Log( $"🗑️ Debug files of {build.Name.Paint( ShipText.NAME )} deleted: {sizeMB.ToString().Paint( ShipText.NUMBER )} MB freed" );
+            return true;
+        }
+
+        /// <summary>Moves a build's debug folder to the backup root (ShipDebug/), with the same care as a build move.</summary>
+        public static bool ParkDebug( Build build )
+        {
+            var slim = Slim( build );
+            if( slim == null || slim.Value.legacy ) return false;
+            build = slim.Value;
+            var parked = ParkedDebugPath( build.folder );
+            if( parked == null || !Directory.Exists( build.debug ) ) return false;
+            if( !ShipTransfer.Move( build.debug, Path.GetDirectoryName( parked ), out var target, Path.GetFileName( parked ) ) ) return false;
+            Debug.Log( $"🗄️ Debug files of {build.Name.Paint( ShipText.NAME )} moved to {target.Paint( ShipText.GRAY )}" );
+            return true;
+        }
+
+        /// <summary>Brings a build's debug folder back from the backup root.</summary>
+        public static bool RestoreDebug( Build build )
+        {
+            if( build.parked == null || Directory.Exists( build.debug ) ) return false;
+            if( !ShipTransfer.Move( build.parked, build.folder, out var target, DEBUG_FOLDER ) ) return false;
+            Debug.Log( $"↩️ Debug files of {build.Name.Paint( ShipText.NAME )} back in {target.Paint( ShipText.GRAY )}" );
+            return true;
+        }
+
+        // ---------- play ----------
+
+        /// <summary>
+        /// Starts the game from a build's ship folder. Outside Steam, Steamworks finds the app by the SteamAppId
+        /// variable given to the process: nothing is written into the build.
+        /// </summary>
+        public static void Play( Build build )
+        {
+            var exe = Path.Combine( build.ship, ShipyardProject.instance.Exe );
+            if( !File.Exists( exe ) )
+                exe = Directory.Exists( build.ship ) ? Directory.GetFiles( build.ship, "*.exe" ).FirstOrDefault( f => !Path.GetFileName( f ).StartsWith( "UnityCrashHandler", StringComparison.OrdinalIgnoreCase ) ) : null;
+            if( exe == null ) { Debug.LogError( $"▶️ No game executable in {build.ship}" ); return; }
+            var start = new ProcessStartInfo( exe ) { UseShellExecute = false, WorkingDirectory = build.ship };
+            var appId = ShipyardProject.instance.appId;
+            if( appId != 0 )
+            {
+                start.EnvironmentVariables["SteamAppId"] = appId.ToString();
+                start.EnvironmentVariables["SteamGameId"] = appId.ToString();
+            }
+            try
+            {
+                using var game = Process.Start( start );
+                Debug.Log( $"▶️ Playing {build.Name.Paint( ShipText.NAME )}{( appId != 0 ? $" (Steam AppID {appId.ToString().Paint( ShipText.NUMBER )})" : "" )}" );
+            }
+            catch( Exception e ) { Debug.LogError( $"▶️ Could not start {exe}: {e.Message}" ); }
+        }
 
         // ---------- helpers ----------
 

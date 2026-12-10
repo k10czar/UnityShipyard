@@ -196,6 +196,9 @@ namespace K10.Shipyard
             // the whole ship build, from the first step (Addressables included) to a checked ship folder
             seconds = ( DateTime.Now - started ).TotalSeconds;
             context.metrics.Insert( 0, new ShipMetric( "total", seconds, "s" ) );
+            // what changed since the build before it (ShipDiff): kept beside the build, never computed again
+            var diffStarted = DateTime.Now;
+            if( ShipDiff.AtBuild( build ) != null ) context.metrics.Add( new ShipMetric( "diff", ( DateTime.Now - diffStarted ).TotalSeconds, "s" ) );
             File.AppendAllText( Path.Combine( build.folder, "build_info.txt" ), string.Concat( context.metrics.Select( m => FormattableString.Invariant( $"metric {m.name.Replace( ' ', '_' )} {m.value:0.##} {m.unit}\n" ) ) ) );
             build.metrics = context.metrics.ToList();
             machine.lastShipFolder = build.folder;
@@ -477,6 +480,9 @@ namespace K10.Shipyard
             public string steamBuildId;
             public string gitTag;         // the tag on the commit the build came from
             public ShipMetric[] metrics;  // how long the build took and its parts (total, addressables, player, shaders...)
+            public string diffFrom;       // a build record: the build it was compared with (ShipDiff), its code
+            public long diffBytes;        // what changed since it (what a player downloads, before Steam's compression)
+            public int diffFiles;         // how many files changed, were added or removed
 
             public DateTime Local => DateTime.TryParse( utc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var time ) ? time.ToLocalTime() : DateTime.MinValue;
             public bool OnThisMachine => machine == Environment.MachineName;
@@ -617,6 +623,8 @@ namespace K10.Shipyard
             var tagLine = lines.FirstOrDefault( l => l.StartsWith( "tag " ) );
             record.gitTag = tag ?? ( tagLine != null ? tagLine.Substring( 4 ) : "" );
             record.metrics = ReadMetrics( lines ).ToArray();
+            var diff = kind == "build" ? ShipDiff.Load( build.folder ) : null;
+            if( diff != null ) { record.diffFrom = diff.fromCode; record.diffBytes = diff.changedBytes; record.diffFiles = diff.changes.Count; }
             Directory.CreateDirectory( LOG_FOLDER );
             var file = Path.Combine( LOG_FOLDER, $"{now:yyyyMMdd-HHmmss}Z_{build.Code}_{kind}.json" ).Replace( '\\', '/' );
             File.WriteAllText( file, JsonUtility.ToJson( record, true ) );

@@ -61,7 +61,7 @@ public sealed class ShipyardWindow : EditorWindow
     }
 
     void OnFocus() { checkedAt = -10; Shipyard.ForgetRecords(); builds = null; }
-    void OnInspectorUpdate() { if( Uploading || EditorApplication.timeSinceStartup - checkedAt > 2 ) Repaint(); }
+    void OnInspectorUpdate() { if( Uploading || ShipDiff.Jobs.Count > 0 || EditorApplication.timeSinceStartup - checkedAt > 2 ) Repaint(); }
 
     void Styles()
     {
@@ -101,6 +101,7 @@ public sealed class ShipyardWindow : EditorWindow
         }
 
         if( builds == null ) ScanBuilds();
+        if( Event.current.type == EventType.Layout ) CollectDiffs();
         var repaint = Event.current.type == EventType.Repaint;
         // the mock (the README screenshot) shows every pane as tall as its content, without scroll bars
         var fit = !Live;
@@ -534,6 +535,8 @@ public sealed class ShipyardWindow : EditorWindow
             foreach( var pair in mock.sizes ) sizes[pair.Key] = pair.Value;
             foreach( var pair in mock.debugSizes ) debugSizes[pair.Key] = pair.Value;
             foreach( var build in builds ) debugHere[build.folder] = DebugBytes( build ) > 0 && build.parked == null;
+            diffs.Clear();
+            foreach( var pair in mock.diffs ) { diffs[pair.Key] = pair.Value; diffOpen.Add( pair.Key ); }
             // the screenshot shows a selection
             if( selected.Count == 0 ) foreach( var build in builds.Skip( 1 ).Take( 2 ) ) selected.Add( build.folder );
             return;
@@ -545,6 +548,8 @@ public sealed class ShipyardWindow : EditorWindow
             debugSizes[build.folder] = Shipyard.FolderBytes( build.debug ) + Shipyard.FolderBytes( build.parked );
             debugHere[build.folder] = Directory.Exists( build.debug );
         }
+        diffs.Clear();
+        foreach( var build in builds ) { var diff = ShipDiff.Load( build.folder ); if( diff != null ) diffs[build.folder] = diff; }
         selected.RemoveWhere( folder => !builds.Any( b => string.Equals( b.folder, folder, System.StringComparison.OrdinalIgnoreCase ) ) );
     }
 
@@ -795,12 +800,95 @@ public sealed class ShipyardWindow : EditorWindow
             var parts = total != null ? string.Join( "\n", build.metrics.Where( m => m.name != "total" ).Select( m => $"{m.name} {m}" ) ) : "";
             var tooltip = $"{build.description}\n{build.folder}{( parts.Length > 0 ? $"\n\n{parts}" : "" )}";
             GUILayout.Label( new GUIContent( $"{went}{time}{debug}", tooltip ), infoLine, GUILayout.MinWidth( 0 ) );
+            DiffRow( build );
         }
         // a selected card: tinted, and an accent bar on its left edge
         if( isSelected && Event.current.type == EventType.Repaint )
         {
             var r = scope.rect;
             EditorGUI.DrawRect( new Rect( r.x + 1, r.y + 2, 3, r.height - 4 ), Selection );
+        }
+    }
+
+    // ---------- builds: what changed since the build before ----------
+
+    // by build folder: the diff kept beside each build (ShipDiff), and the ones open
+    readonly Dictionary<string, ShipDiff.Report> diffs = new Dictionary<string, ShipDiff.Report>( System.StringComparer.OrdinalIgnoreCase );
+    readonly HashSet<string> diffOpen = new HashSet<string>( System.StringComparer.OrdinalIgnoreCase );
+    [System.NonSerialized] GUIStyle diffPath, diffSize;
+    const int DIFF_SHOWN = 120;
+
+    // the comparisons that finished in the background: shown, and logged once
+    void CollectDiffs()
+    {
+        if( !Live || ShipDiff.Jobs.Count == 0 ) return;
+        foreach( var pair in ShipDiff.Jobs.Where( j => j.Value.task.IsCompleted ).ToList() )
+        {
+            ShipDiff.Jobs.Remove( pair.Key );
+            var build = builds?.FirstOrDefault( b => string.Equals( b.folder, pair.Key, System.StringComparison.OrdinalIgnoreCase ) );
+            if( pair.Value.task.IsFaulted ) Debug.LogWarning( $"🔀 Could not compare with {pair.Value.previousName.Paint( ShipText.NAME )}: {pair.Value.task.Exception?.GetBaseException().Message}" );
+            else if( build?.folder != null )
+            {
+                diffs[pair.Key] = pair.Value.task.Result;
+                ShipDiff.Log( build.Value, pair.Value.task.Result );
+            }
+        }
+    }
+
+    // one line under a build: how much changed since the build before it and in how many files; a click opens the
+    // files, most changed first. A build made before diffs were kept is compared on a click, in the background
+    void DiffRow( Shipyard.Build build )
+    {
+        diffs.TryGetValue( build.folder, out var report );
+        ShipDiff.Job job = null;
+        if( Live ) ShipDiff.Jobs.TryGetValue( build.folder, out job );
+        var previous = report == null && job == null && Live ? ShipDiff.PreviousOf( build, builds ) : null;
+        if( report == null && job == null && previous == null ) return;
+
+        var open = report != null && diffOpen.Contains( build.folder );
+        string text;
+        if( report != null )
+        {
+            var arrow = report.changes.Count > 0 ? Paint( open ? "▼ " : "▶ ", Gray ) : "";
+            text = report.changes.Count == 0 ? $"🔀 {Paint( $"same files as {report.fromName}", Gray )}"
+                : $"{arrow}🔀 {Paint( $"{ShipDiff.Size( report.changedBytes )} changed", Blue )} {Paint( $"in {report.changes.Count} of {report.files} files · vs {report.fromName}", Gray )}";
+        }
+        else if( job != null ) text = $"🔀 {Paint( $"comparing with {job.previousName}… {job.progress:P0}", Blue )}";
+        else text = Paint( $"▶ 🔀 compare with {previous.Value.Name}", Gray );
+
+        var tooltip = report != null ? $"What a player would download from {report.fromName}, before Steam compresses it: the bytes no 1 MB chunk of the old file covers, wherever it moved (as SteamPipe patches).\nShip folder {ShipDiff.Size( report.shipBytes )}" : "Read both builds and compare them, in the background";
+        var row = GUILayoutUtility.GetRect( new GUIContent( text ), infoLine, GUILayout.ExpandWidth( true ), GUILayout.MinWidth( 0 ) );
+        GUI.Label( row, new GUIContent( text, tooltip ), infoLine );
+        if( Event.current.type == EventType.MouseDown && row.Contains( Event.current.mousePosition ) )
+        {
+            if( report != null && report.changes.Count > 0 ) { if( !diffOpen.Remove( build.folder ) ) diffOpen.Add( build.folder ); }
+            else if( previous != null ) ShipDiff.Start( build, previous.Value );
+            Event.current.Use();
+        }
+        if( !open ) return;
+
+        diffPath ??= new GUIStyle( infoLine ) { normal = { textColor = new Color( .8f, .8f, .8f ) } };
+        diffSize ??= new GUIStyle( infoLine ) { alignment = TextAnchor.MiddleRight };
+        foreach( var change in report.changes.Take( DIFF_SHOWN ) )
+            using( new EditorGUILayout.HorizontalScope() )
+            {
+                GUILayout.Space( 22 );
+                var icon = change.kind == "added" ? Paint( "＋", Green ) : change.kind == "removed" ? Paint( "－", Red ) : Paint( "✎", Amber );
+                // the file's name first: a long path is cut at the right edge
+                var folder = Path.GetDirectoryName( change.path )?.Replace( '\\', '/' );
+                GUILayout.Label( new GUIContent( $"{icon} {Path.GetFileName( change.path )}  {Paint( folder ?? "", Gray )}", change.path ), diffPath, GUILayout.MinWidth( 0 ) );
+                var size = change.kind == "added" ? Paint( $"new · {ShipDiff.Size( change.newBytes )}", Green )
+                    : change.kind == "removed" ? Paint( $"removed · {ShipDiff.Size( change.oldBytes )}", Red )
+                    : $"{Paint( ShipDiff.Size( change.changedBytes ), Blue )} {Paint( $"of {ShipDiff.Size( change.newBytes )}{( change.newBytes != change.oldBytes ? $" (was {ShipDiff.Size( change.oldBytes )})" : "" )}", Gray )}";
+                GUILayout.Label( size, diffSize, GUILayout.Width( 210 ) );
+            }
+        using( new EditorGUILayout.HorizontalScope() )
+        {
+            GUILayout.Space( 22 );
+            if( report.changes.Count > DIFF_SHOWN ) GUILayout.Label( $"…and {report.changes.Count - DIFF_SHOWN} more", hint );
+            GUILayout.FlexibleSpace();
+            if( GUILayout.Button( $"📋 Copy {report.changes.Count}", EditorStyles.miniButton, GUILayout.Width( 90 ) ) )
+                EditorGUIUtility.systemCopyBuffer = string.Join( "\n", report.changes.Select( c => $"{c.kind}\t{c.changedBytes}\t{c.oldBytes}\t{c.newBytes}\t{c.path}" ) );
         }
     }
 

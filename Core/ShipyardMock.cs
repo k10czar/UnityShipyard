@@ -26,6 +26,7 @@ namespace K10.Shipyard
         public Dictionary<string, long> sizes = new Dictionary<string, long>();
         public Dictionary<string, long> debugSizes = new Dictionary<string, long>();
         public List<Shipyard.ShipRecord> uploads;
+        public Dictionary<string, ShipDiff.Report> diffs = new Dictionary<string, ShipDiff.Report>();
         public bool uploading = true;
         public float progress = .64f;
         public string status;
@@ -101,6 +102,28 @@ namespace K10.Shipyard
             Build( OUTPUT, "1.4.1", Code( 29, "c41" ), "plain", 1296, 0, Times( 163, 20, 128, 1.8, 0.1 ) );
             Build( mock.backupRoot, "1.3.0", Code( 24 * 12 + 5, "9a0" ), ObfuscatorTag, 1187, 0, Times( 1630, 102, 1355, 151.2, 0.1 ) );
             mock.lastShipFolder = mock.builds[0].folder;
+
+            // what the newest build changed since the one before it, open in the screenshot
+            ShipDiff.FileChange Change( string kind, string path, double oldMB, double newMB, double changedMB ) => new ShipDiff.FileChange
+                { kind = kind, path = path, oldBytes = (long)( oldMB * MB ), newBytes = (long)( newMB * MB ), changedBytes = (long)( changedMB * MB ) };
+            var changes = new List<ShipDiff.FileChange>
+            {
+                Change( "changed", "UnityGame_Data/StreamingAssets/aa/StandaloneWindows64/track_harbor_scenes_all.bundle", 212.4, 214.9, 38 ),
+                Change( "changed", "GameAssembly.dll", 61.2, 61.5, 24 ),
+                Change( "added", "UnityGame_Data/StreamingAssets/aa/StandaloneWindows64/car_rally.bundle", 0, 9.6, 9.6 ),
+                Change( "changed", "UnityGame_Data/il2cpp_data/Metadata/global-metadata.dat", 14.8, 14.9, 6 ),
+                Change( "changed", "UnityGame_Data/StreamingAssets/aa/catalog.bin", 1.1, 1.2, 1.2 ),
+                Change( "removed", "UnityGame_Data/StreamingAssets/aa/StandaloneWindows64/car_prototype.bundle", 7.3, 0, 0 ),
+            };
+            mock.diffs[mock.builds[0].folder] = new ShipDiff.Report
+            {
+                fromCode = mock.builds[1].Code,
+                fromName = mock.builds[1].Name,
+                shipBytes = mock.sizes[mock.builds[0].folder],
+                files = 184,
+                changes = changes,
+                changedBytes = changes.Sum( c => c.changedBytes ),
+            };
 
             Shipyard.ShipRecord Upload( double hoursAgo, string version, string code, string branch, string id, string commit, string tag = ObfuscatorTag ) => new Shipyard.ShipRecord
             {

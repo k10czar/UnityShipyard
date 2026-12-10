@@ -735,18 +735,12 @@ public sealed class ShipyardWindow : EditorWindow
         if( !fromMenu ) GUIUtility.ExitGUI();
     }
 
-    // every build on this machine as a card, in as many columns as the window holds
+    // every build on this machine, one card per line, as wide as the window
     void BuildsList()
     {
         if( builds.Count == 0 ) { GUILayout.Label( "No build yet on this machine.", hint ); return; }
-        var columns = Columns;
-        var width = InnerWidth / columns;
         var list = builds.ToList();
-        for( int i = 0; i < list.Count; i += columns )
-            using( new EditorGUILayout.HorizontalScope() )
-                for( int c = 0; c < columns; c++ )
-                    using( new EditorGUILayout.VerticalScope( GUILayout.Width( width ) ) )
-                        if( i + c < list.Count ) BuildItem( list[i + c], i + c );
+        for( int i = 0; i < list.Count; i++ ) BuildItem( list[i], i );
     }
 
     static readonly Color Selection = new Color( .45f, .7f, 1f );

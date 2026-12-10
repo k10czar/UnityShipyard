@@ -57,6 +57,17 @@ namespace K10.Shipyard
         }
 
         // named after the target and its parent: two builds' debug folders are both called debug
+        /// <summary>
+        /// The path in its long form (\\?\): Unity's runtime cannot open a file past 260 characters otherwise, and
+        /// Addressables bundles named after their assets get there (a build folder, its Data folder, a long bundle name).
+        /// </summary>
+        public static string Long( string path )
+        {
+            if( string.IsNullOrEmpty( path ) || path.StartsWith( @"\\?\" ) ) return path;
+            path = Path.GetFullPath( path );
+            return path.StartsWith( @"\\" ) ? @"\\?\UNC\" + path.Substring( 2 ) : @"\\?\" + path;
+        }
+
         static string JournalPath( string target ) => Path.Combine( FOLDER, $"{Path.GetFileName( Path.GetDirectoryName( target ) )}_{Path.GetFileName( target )}.json" );
 
         /// <summary>The moves that did not finish ("source → target").</summary>
@@ -226,7 +237,7 @@ namespace K10.Shipyard
                 if( journal.state == "delete" )
                 {
                     EditorUtility.DisplayProgressBar( $"🗑️ Removing the old copy of {name}", journal.source, 1 );
-                    if( Directory.Exists( journal.source ) ) Directory.Delete( journal.source, true );
+                    if( Directory.Exists( journal.source ) ) Directory.Delete( Long( journal.source ), true );
                     File.Delete( path );
                 }
                 return true;
@@ -243,15 +254,17 @@ namespace K10.Shipyard
         // a file written whole or not at all: copied as .tmp, renamed when complete
         static void CopyOne( string source, string partial, string relative )
         {
-            var to = Path.Combine( partial, relative );
+            var to = Long( Path.Combine( partial, relative ) );
             Directory.CreateDirectory( Path.GetDirectoryName( to ) );
-            File.Copy( Path.Combine( source, relative ), to + ".tmp", true );
+            File.Copy( Long( Path.Combine( source, relative ) ), to + ".tmp", true );
             if( File.Exists( to ) ) File.Delete( to );
             File.Move( to + ".tmp", to );
         }
 
         static bool Same( string a, string b )
         {
+            a = Long( a );
+            b = Long( b );
             if( !File.Exists( a ) || !File.Exists( b ) || new FileInfo( a ).Length != new FileInfo( b ).Length ) return false;
             using var sha = SHA256.Create();
             byte[] Hash( string file ) { using var stream = File.OpenRead( file ); return sha.ComputeHash( stream ); }

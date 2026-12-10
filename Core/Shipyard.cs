@@ -724,7 +724,8 @@ namespace K10.Shipyard
             foreach( var root in new[] { machine.outputRoot, ShipyardGlobal.BackupRoot } )
                 if( !string.IsNullOrWhiteSpace( root ) && Directory.Exists( root ) )
                     foreach( var folder in Directory.GetDirectories( root ) )
-                        if( File.Exists( Path.Combine( folder, "build_info.txt" ) ) ) folders.Add( Path.GetFullPath( folder ) );
+                        // a move that did not finish leaves "{name}.partial": not a build until ShipTransfer completes it
+                        if( !folder.EndsWith( ".partial", StringComparison.OrdinalIgnoreCase ) && File.Exists( Path.Combine( folder, "build_info.txt" ) ) ) folders.Add( Path.GetFullPath( folder ) );
             foreach( var record in Records().Where( r => r.OnThisMachine && ( r.kind == "build" || r.kind == "move" ) && !string.IsNullOrEmpty( r.path ) ) )
                 if( Directory.Exists( record.path ) ) folders.Add( Path.GetFullPath( record.path ) );
             return folders.Select( FromFolder ).Where( b => b != null ).Select( b => b.Value )
@@ -755,8 +756,8 @@ namespace K10.Shipyard
             var sizeMB = ( FolderBytes( build.folder ) + FolderBytes( build.parked ) ) / 1048576;
             try
             {
-                Directory.Delete( build.folder, true );
-                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( build.parked, true );
+                Directory.Delete( ShipTransfer.Long( build.folder ), true );
+                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( ShipTransfer.Long( build.parked ), true );
             }
             catch( Exception e )
             {
@@ -805,7 +806,7 @@ namespace K10.Shipyard
                         Debug.LogError( $"🧹 {build.Name} not slimmed: {extra.Count} file(s) of its build are not in ship/ ({string.Join( ", ", extra.Take( 3 ).Select( Path.GetFileName ) )}). Nothing was deleted; debug/ holds what does not ship." );
                         return FromFolder( build.folder );
                     }
-                    Directory.Delete( raw, true );
+                    Directory.Delete( ShipTransfer.Long( raw ), true );
                 }
                 Directory.Move( build.ship, raw );
             }
@@ -827,8 +828,8 @@ namespace K10.Shipyard
             var sizeMB = ( FolderBytes( build.debug ) + FolderBytes( build.parked ) ) / 1048576;
             try
             {
-                if( Directory.Exists( build.debug ) ) Directory.Delete( build.debug, true );
-                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( build.parked, true );
+                if( Directory.Exists( build.debug ) ) Directory.Delete( ShipTransfer.Long( build.debug ), true );
+                if( build.parked != null && Directory.Exists( build.parked ) ) Directory.Delete( ShipTransfer.Long( build.parked ), true );
             }
             catch( Exception e )
             {

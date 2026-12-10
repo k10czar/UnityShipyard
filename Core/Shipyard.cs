@@ -737,7 +737,21 @@ namespace K10.Shipyard
             foreach( var record in Records().Where( r => r.OnThisMachine && ( r.kind == "build" || r.kind == "move" ) && !string.IsNullOrEmpty( r.path ) ) )
                 if( Directory.Exists( record.path ) ) folders.Add( Path.GetFullPath( record.path ) );
             return folders.Select( FromFolder ).Where( b => b != null ).Select( b => b.Value )
-                .OrderByDescending( b => Directory.GetCreationTimeUtc( b.folder ) ).ToList();
+                .OrderByDescending( Age, StringComparer.Ordinal ).ToList();
+        }
+
+        /// <summary>
+        /// Sorts builds by when they were made: the hour in the build's code (yyMMddHH), which a move keeps, unlike the
+        /// folder's creation time (a move to another drive copies the folder); the folder's time only settles two builds
+        /// of the same hour, and stands in for a folder without a code.
+        /// </summary>
+        public static string Age( Build build )
+        {
+            DateTime created;
+            try { created = Directory.GetCreationTime( build.folder ); } catch( Exception ) { created = DateTime.MinValue; }
+            var code = build.Code;
+            var hour = code.Length >= 8 && code.Take( 8 ).All( char.IsDigit ) ? code.Substring( 0, 8 ) : created.ToString( "yyMMddHH" );
+            return $"{hour}|{created:yyyyMMddHHmmss}";
         }
 
         /// <summary>Moves a build folder under another root, never losing a file (ShipTransfer), and records it.</summary>

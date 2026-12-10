@@ -10,6 +10,9 @@ What changed in each release of Unity Shipyard, newest first, written as its rel
 - **Computed once.** The diff is made right after each build, against the build before it with the same tags (obfuscated with obfuscated), and kept beside the build in `ship_diff.json`. Its total goes into the build's ShipLog record (`diffFrom`, `diffBytes`, `diffFiles`). Each build also keeps the chunk sums of its files in `ship_manifest.txt`, so it can still be compared after the older build is deleted.
 - **Older builds too.** Builds made before this version show `▶ 🔀 compare with …`: a click compares them in the background, without blocking the editor.
 
+### 🐞 Fixes
+- **Build order.** The build list is sorted by the hour in each build's code. A build moved to another drive used to jump to the top, because the move copies its folder and the copy is dated by the move.
+
 ## 1.0.1
 
 ### 📦 What's new

@@ -59,9 +59,7 @@ namespace K10.Shipyard
 
         // ---------- the previous build ----------
 
-        // when a build was made: its code starts with the hour (yyMMddHH), and two builds of one hour keep folder order
-        static string Key( Shipyard.Build b ) => $"{b.Code}|{SafeCreation( b.folder ):yyyyMMddHHmmss}";
-        static DateTime SafeCreation( string folder ) { try { return Directory.GetCreationTimeUtc( folder ); } catch( Exception ) { return DateTime.MinValue; } }
+        static string Key( Shipyard.Build b ) => Shipyard.Age( b );
 
         /// <summary>The build made just before this one with the same tags (obfuscated with obfuscated), else just before it.</summary>
         public static Shipyard.Build? PreviousOf( Shipyard.Build build, IEnumerable<Shipyard.Build> all )

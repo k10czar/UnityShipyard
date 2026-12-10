@@ -555,7 +555,36 @@ namespace K10.Shipyard
         public static void Record( string kind, Build build, string steamBuildId = null, string fromPath = null )
         {
             var file = WriteRecord( kind, build, steamBuildId, fromPath, null );
-            CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} 📜" );
+            if( batchFiles != null ) batchFiles.Add( file );
+            else CommitAlone( file, $"Log {kind} of build {build.Version} {build.Code} 📜" );
+        }
+
+        static List<string> batchFiles;
+
+        /// <summary>
+        /// While it lasts, the records written (an action on many builds) wait, and are committed and pushed together
+        /// when it ends: one commit instead of one per build.
+        /// </summary>
+        public static IDisposable RecordBatch( string message ) => new Batch( message );
+
+        sealed class Batch : IDisposable
+        {
+            readonly string message;
+            readonly bool outer;
+            public Batch( string message )
+            {
+                this.message = message;
+                outer = batchFiles == null;
+                if( outer ) batchFiles = new List<string>();
+            }
+            public void Dispose()
+            {
+                if( !outer ) return;
+                var files = batchFiles;
+                batchFiles = null;
+                if( files.Count == 0 || !ShipyardMachine.instance.commitShipLog || RunGit( "symbolic-ref -q HEAD" ).code != 0 ) return;
+                if( CommitFiles( files, message ) ) PushCommit( message );
+            }
         }
 
         static string WriteRecord( string kind, Build build, string steamBuildId, string fromPath, string tag )

@@ -471,7 +471,7 @@ public sealed class ShipyardWindow : EditorWindow
     const string AUTO_UPLOAD_KEY = "K10.Shipyard.AutoUpload";
 
     // what the cover was lifted for: another account, app, depot or branch puts it back
-    static string UploadTarget
+    public static string UploadTarget
     {
         get
         {
